@@ -251,6 +251,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(threads)
         menu.addItem(wallet)
         menu.addItem(.separator())
+        menu.addItem(makeProjectLinksItem())
         menu.addItem(log)
         let quit = NSMenuItem(title: "Quit MFC Miner", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
@@ -620,6 +621,29 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.addButton(withTitle: "OK")
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
+    }
+
+    private func makeProjectLinksItem() -> NSMenuItem {
+        let links = NSMenuItem(title: "MFCoin links", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        for (title, address) in [
+            ("MFCoin website", "https://mf.life/"),
+            ("Mining guide", "https://mf.life/mining/"),
+            ("Main Net explorer", "https://mf.life/mainnet-explorer/"),
+            ("MFCoin source code", "https://github.com/PavelMuntyan/mfcoin-2"),
+        ] {
+            let item = NSMenuItem(title: title, action: #selector(openProjectLink(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = URL(string: address)
+            submenu.addItem(item)
+        }
+        links.submenu = submenu
+        return links
+    }
+
+    @objc private func openProjectLink(_ item: NSMenuItem) {
+        guard let url = item.representedObject as? URL else { return }
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func openLog() {

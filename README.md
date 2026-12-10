@@ -8,9 +8,9 @@ Community MFCoin Main Net miner for the macOS menu bar. One download includes th
 
 ## Download
 
-The current release is **v1.9.1** for Apple Silicon.
+The current release is **v1.9.2** for Apple Silicon.
 
-[Download MFC-Miner-1.9.1-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.1/MFC-Miner-1.9.1-macOS-arm64.dmg)
+[Download MFC-Miner-1.9.2-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.2/MFC-Miner-1.9.2-macOS-arm64.dmg)
 
 ## Requirements
 
@@ -55,6 +55,7 @@ The app stores preferences, the public payout address, the Main Net database and
 - Optional day and night schedule with editable times and day load
 - Live hashrate, balance and blocks found during the current session
 - GPU temperature and macOS thermal state when the system exposes those sensors
+- **MFCoin links** opens the official site, mining guide, Main Net explorer and source code in your browser
 
 Schedules use the Mac’s local time. If a schedule is not enabled, the manually selected mode and load remain active.
 
