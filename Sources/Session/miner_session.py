@@ -115,7 +115,7 @@ def payout_key(address):
         if hrp != "mfcx" or not PUBLIC_KEY.fullmatch(key):
             raise ValueError
     except (TypeError, ValueError):
-        raise RuntimeError("Проверь публичный адрес кошелька MFC Main Net.") from None
+        raise RuntimeError("Enter a valid public MFC Main Net wallet address.") from None
     return key
 
 
@@ -132,7 +132,7 @@ def create_wallet():
         decode_address(address)
         return address, phrase
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        raise RuntimeError("Не удалось создать кошелёк MFC.") from None
+        raise RuntimeError("Could not create an MFC wallet.") from None
 
 
 def rpc(port, method, params=None):
@@ -238,10 +238,10 @@ def ensure_node_key(data_root):
     node_data = data_root / "node-data"
     key_path = node_data / "chains" / "mfcoin2-mainnet-mfc20" / "network" / "secret_ed25519"
     if key_path.is_symlink():
-        raise RuntimeError("Секрет сетевого ключа не должен быть symlink.")
+        raise RuntimeError("The local node's network key must be stored in a regular file.")
     if key_path.exists():
         if not key_path.is_file() or (key_path.stat().st_mode & 0o077):
-            raise RuntimeError("Секрет сетевого ключа должен быть закрыт для других пользователей.")
+            raise RuntimeError("Only the owner may access the local node's network key.")
         return
     node_data.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
@@ -253,12 +253,12 @@ def ensure_node_key(data_root):
     except (OSError, subprocess.SubprocessError):
         raise RuntimeError("Could not create the local node's network key.") from None
     if key_path.is_symlink() or not key_path.is_file() or (key_path.stat().st_mode & 0o077):
-        raise RuntimeError("Узел не создал закрытый сетевой ключ в ожидаемой папке.")
+        raise RuntimeError("The local node could not save its private network key.")
 
 
 def serve(data_root, threads, capacity, address=None, metal_executable=None, gpu_load=100):
     if not NODE.is_file() or not SPEC.is_file():
-        raise RuntimeError("В приложении отсутствует узел или конфигурация Main Net.")
+        raise RuntimeError("The app is missing the local node or its Main Net configuration.")
     metal = metal_executable is not None
     allowed = GPU_LOAD_LEVELS if metal else range(1, capacity + 1)
     selection = gpu_load if metal else threads
@@ -296,15 +296,15 @@ def serve(data_root, threads, capacity, address=None, metal_executable=None, gpu
                     if buffer is None:
                         break
                     if process.poll() is not None:
-                        raise RuntimeError(f"Узел завершился с кодом {process.returncode}.")
+                        raise RuntimeError(f"The local node exited with code {process.returncode}.")
                     if gpu is not None and gpu.poll() is not None:
-                        raise RuntimeError(f"Metal-майнер завершился с кодом {gpu.returncode}.")
+                        raise RuntimeError(f"The Metal miner exited with code {gpu.returncode}.")
                     state = "connecting"
                     height = None
                     try:
                         if not genesis_checked:
                             if rpc(port, "chain_getBlockHash", [0]) != MAINNET_GENESIS:
-                                raise RuntimeError("Узел открыл сеть с другим genesis-блоком.")
+                                raise RuntimeError("The local node reported an unexpected Main Net genesis block.")
                             genesis_checked = True
                         height, health = local_status(port)
                         peers = health.get("peers", 0)
@@ -367,7 +367,7 @@ def main():
     os.umask(0o077)
     arguments = sys.argv[1:]
     if not arguments or not Path(arguments[0]).is_absolute():
-        raise RuntimeError("Не указан каталог данных майнера.")
+        raise RuntimeError("The miner requires an absolute path to its data folder.")
     data_root = Path(arguments.pop(0))
     data_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if arguments == ["--create-wallet"]:
@@ -384,32 +384,32 @@ def main():
         metal_executable = Path(arguments[3])
         if (not metal_executable.is_absolute() or not metal_executable.is_file()
                 or not os.access(metal_executable, os.X_OK)):
-            raise RuntimeError("В приложении отсутствует исполняемый Metal-майнер.")
+            raise RuntimeError("The app could not start its Metal miner executable.")
         if len(arguments) == 5:
             try:
                 gpu_load = int(arguments[4])
             except ValueError:
-                raise RuntimeError("Выбранный уровень нагрузки GPU недоступен.") from None
+                raise RuntimeError("Choose a GPU load of 25%, 50%, 75%, or 100%.") from None
         if gpu_load not in GPU_LOAD_LEVELS:
-            raise RuntimeError("Выбранный уровень нагрузки GPU недоступен.")
+            raise RuntimeError("Choose a GPU load of 25%, 50%, 75%, or 100%.")
         arguments = arguments[:2]
     if not 1 <= len(arguments) <= 2:
-        raise RuntimeError("Укажи число потоков и адрес кошелька.")
+        raise RuntimeError("Specify a thread count and a wallet address.")
     try:
         threads = int(arguments[0])
     except ValueError:
-        raise RuntimeError("Выбранное число потоков недоступно.") from None
+        raise RuntimeError("The thread count must be a whole number.") from None
     address = arguments[1] if len(arguments) == 2 else None
     capacity = os.cpu_count() or 1
     if not 1 <= threads <= capacity:
-        raise RuntimeError("Выбранное число потоков недоступно.")
+        raise RuntimeError(f"Choose between 1 and {capacity} CPU threads.")
     lock_path = data_root / "miner.lock"
     with lock_path.open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
             if error.errno in (errno.EACCES, errno.EAGAIN):
-                raise RuntimeError("Майнер уже запущен.") from None
+                raise RuntimeError("A mining session is already running.") from None
             raise
         serve(data_root, threads, capacity, address, metal_executable, gpu_load)
 

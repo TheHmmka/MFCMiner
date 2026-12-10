@@ -89,13 +89,13 @@ private struct PowWork: Decodable, Equatable {
 
 private func decodeHash(_ hex: String) throws -> [UInt8] {
     guard hex.hasPrefix("0x"), hex.utf8.count == 66 else {
-        throw MinerFailure(message: "Некорректный хеш в задании MFC.")
+        throw MinerFailure(message: "The MFC mining job contains an invalid hash.")
     }
     let bytes = Array(hex.dropFirst(2).utf8)
     return try stride(from: 0, to: bytes.count, by: 2).map { offset in
         let pair = String(decoding: bytes[offset..<offset + 2], as: UTF8.self)
         guard let value = UInt8(pair, radix: 16) else {
-            throw MinerFailure(message: "Некорректный HEX в задании MFC.")
+            throw MinerFailure(message: "The MFC mining job contains an invalid hexadecimal value.")
         }
         return value
     }
@@ -129,7 +129,7 @@ private struct MiningJob {
         let bytes = nonceBytes(nonce)
         let hash = SHA256.hash(data: Data(header + bytes))
         guard !target.lexicographicallyPrecedes(hash) else {
-            throw MinerFailure(message: "Решение Metal не прошло проверку SHA-256.")
+            throw MinerFailure(message: "The Metal solution failed SHA-256 verification.")
         }
         return "0x" + bytes.map { String(format: "%02x", $0) }.joined()
     }
@@ -145,14 +145,14 @@ private final class MetalScanner {
 
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
-            throw MinerFailure(message: "Графический процессор Metal недоступен.")
+            throw MinerFailure(message: "No Metal GPU is available.")
         }
         let library = try device.makeLibrary(source: shader, options: nil)
         guard let kernel = library.makeFunction(name: "scanWork"),
               let input = device.makeBuffer(length: 19 * 4, options: .storageModeShared),
               let match = device.makeBuffer(length: 4, options: .storageModeShared),
               let digests = device.makeBuffer(length: 64, options: .storageModeShared) else {
-            throw MinerFailure(message: "Не удалось подготовить вычисления Metal.")
+            throw MinerFailure(message: "Could not prepare Metal mining.")
         }
         deviceName = device.name
         self.queue = queue
@@ -172,7 +172,7 @@ private final class MetalScanner {
         let found = match.contents().assumingMemoryBound(to: UInt32.self)
         found.pointee = UInt32.max
         guard let command = queue.makeCommandBuffer(), let encoder = command.makeComputeCommandEncoder() else {
-            throw MinerFailure(message: "Не удалось запустить вычисления Metal.")
+            throw MinerFailure(message: "Could not start Metal mining.")
         }
         let width = min(pipeline.maxTotalThreadsPerThreadgroup, 256)
         encoder.setComputePipelineState(pipeline)
@@ -185,7 +185,7 @@ private final class MetalScanner {
         command.commit()
         command.waitUntilCompleted()
         guard command.status == .completed else {
-            throw command.error ?? MinerFailure(message: "Вычисления Metal прервались.")
+            throw command.error ?? MinerFailure(message: "Metal mining was interrupted.")
         }
         return found.pointee == UInt32.max ? nil : nonce &+ UInt64(found.pointee)
     }
@@ -203,7 +203,7 @@ private final class MetalScanner {
         guard nonce == expectedNonce,
               Array(UnsafeBufferPointer(start: sample, count: 8)) == words(expected[0]),
               Array(UnsafeBufferPointer(start: sample + 8, count: 8)) == words(expected[expected.count - 1]) else {
-            throw MinerFailure(message: "Metal не прошёл контрольную проверку SHA-256.")
+            throw MinerFailure(message: "The Metal SHA-256 self-test failed.")
         }
     }
 }
@@ -258,7 +258,7 @@ private struct NodeRPC {
             }.resume()
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw MinerFailure(message: "Локальный RPC MFC недоступен.")
+            throw MinerFailure(message: "The local MFC node is not responding.")
         }
         let reply = try JSONDecoder().decode(RPCReply<Value>.self, from: data)
         if let error = reply.error { throw MinerFailure(message: error.message) }
@@ -385,7 +385,7 @@ private struct MetalMiner {
         let args = CommandLine.arguments
         do {
             guard args.count == 3, let port = UInt16(args[1]), port > 0, args[2].hasPrefix("/") else {
-                throw MinerFailure(message: "Metal-майнеру нужен локальный порт и файл управления.")
+                throw MinerFailure(message: "The Metal miner requires a local port and a control file.")
             }
             try await mine(port: port, gate: args[2])
         } catch {

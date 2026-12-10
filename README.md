@@ -8,9 +8,9 @@ Community MFCoin Main Net miner for the macOS menu bar. One download includes th
 
 ## Download
 
-The current release is **v1.9.0** for Apple Silicon.
+The current release is **v1.9.1** for Apple Silicon.
 
-[Download MFC-Miner-1.9.0-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.0/MFC-Miner-1.9.0-macOS-arm64.dmg)
+[Download MFC-Miner-1.9.1-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.1/MFC-Miner-1.9.1-macOS-arm64.dmg)
 
 ## Requirements
 

@@ -3,17 +3,16 @@ import AppKit
 @MainActor
 func editGPUSchedule(_ schedule: GPUSchedule) -> GPUSchedule? {
     let alert = NSAlert()
-    alert.messageText = Copy.text("Расписание GPU", "GPU schedule")
-    alert.informativeText = Copy.text("По местному времени Mac. Ночью нагрузка 100%.",
-                                      "Uses this Mac's local time. Nighttime load is 100%.")
-    alert.addButton(withTitle: Copy.text("Сохранить", "Save"))
-    alert.addButton(withTitle: Copy.text("Отмена", "Cancel"))
+    alert.messageText = "GPU schedule"
+    alert.informativeText = "Uses this Mac's local time. Nighttime load is 100%."
+    alert.addButton(withTitle: "Save")
+    alert.addButton(withTitle: "Cancel")
 
-    let enabled = NSButton(checkboxWithTitle: Copy.text("Автоматически менять нагрузку", "Automatically change load"), target: nil, action: nil)
+    let enabled = NSButton(checkboxWithTitle: "Automatically change load", target: nil, action: nil)
     enabled.state = schedule.enabled ? .on : .off
 
-    let dayTime = timePicker(label: Copy.text("Начало дня", "Day start"), minutes: schedule.dayStart)
-    let nightTime = timePicker(label: Copy.text("Начало ночи", "Night start"), minutes: schedule.nightStart)
+    let dayTime = timePicker(label: "Day start", minutes: schedule.dayStart)
+    let nightTime = timePicker(label: "Night start", minutes: schedule.nightStart)
 
     let dayLoad = NSPopUpButton(frame: .zero, pullsDown: false)
     for level in GPUSchedule.loadLevels {
@@ -21,12 +20,12 @@ func editGPUSchedule(_ schedule: GPUSchedule) -> GPUSchedule? {
         dayLoad.itemArray.last?.tag = level
     }
     dayLoad.selectItem(withTag: schedule.dayLoad)
-    dayLoad.setAccessibilityLabel(Copy.text("Нагрузка днём", "Daytime GPU load"))
+    dayLoad.setAccessibilityLabel("Daytime GPU load")
 
     let fields = NSGridView(views: [
-        [NSTextField(labelWithString: Copy.text("Начало дня", "Day start")), dayTime],
-        [NSTextField(labelWithString: Copy.text("Начало ночи", "Night start")), nightTime],
-        [NSTextField(labelWithString: Copy.text("Нагрузка днём", "Daytime GPU load")), dayLoad],
+        [NSTextField(labelWithString: "Day start"), dayTime],
+        [NSTextField(labelWithString: "Night start"), nightTime],
+        [NSTextField(labelWithString: "Daytime GPU load"), dayLoad],
     ])
     fields.columnSpacing = 16
     fields.rowSpacing = 8
@@ -52,8 +51,7 @@ func editGPUSchedule(_ schedule: GPUSchedule) -> GPUSchedule? {
         result.dayLoad = dayLoad.selectedItem?.tag ?? schedule.dayLoad
 
         guard result.isValid else {
-            alert.informativeText = Copy.text("Выбери разное время начала дня и ночи.",
-                                              "Choose different day and night start times.")
+            alert.informativeText = "Choose different day and night start times."
             continue
         }
         return result

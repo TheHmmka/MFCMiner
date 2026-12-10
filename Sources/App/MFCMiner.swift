@@ -1,10 +1,5 @@
 import AppKit
 
-enum Copy {
-    static let russian = Locale.preferredLanguages.first.map { Locale(identifier: $0).languageCode == "ru" } ?? false
-    static func text(_ ru: String, _ en: String) -> String { russian ? ru : en }
-}
-
 private struct Update: Decodable {
     let state: String
     let height: Int?
@@ -72,7 +67,7 @@ private struct WalletSnapshot: Decodable, Sendable {
 
         let amount = (free + reserved) / Decimal(1_000_000_000_000)
         let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = Locale(identifier: "en_US")
         formatter.numberStyle = .decimal
         formatter.minimumFractionDigits = 0
         formatter.maximumFractionDigits = 12
@@ -110,7 +105,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var shouldMine = false
     private var shouldQuit = false
     private var worker: Worker?
-    private var state = Copy.text("Майнинг остановлен", "Mining stopped")
+    private var state = "Mining stopped"
     private var isMining = false
     private var lastLog: URL?
     private var foundBlocks: Int?
@@ -129,26 +124,26 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private let status = NSMenuItem()
-    private let balance = NSMenuItem(title: Copy.text("Баланс · загрузка…", "Balance · loading…"), action: nil, keyEquivalent: "")
+    private let balance = NSMenuItem(title: "Balance · loading…", action: nil, keyEquivalent: "")
     private let blockCount = NSMenuItem()
     private let hashrate = NSMenuItem()
-    private let gpuStatus = NSMenuItem(title: "GPU · температура…", action: nil, keyEquivalent: "")
+    private let gpuStatus = NSMenuItem(title: "GPU · temperature…", action: nil, keyEquivalent: "")
     private let toggle = NSMenuItem()
     private let device = NSMenuItem()
     private let threads = NSMenuItem()
     private let log = NSMenuItem()
     private let wallet = NSMenuItem()
     private let walletMenu = NSMenu()
-    private let createWallet = NSMenuItem(title: Copy.text("Создать кошелёк…", "Create wallet…"), action: #selector(makeWallet), keyEquivalent: "")
-    private let linkWallet = NSMenuItem(title: Copy.text("Подключить кошелёк…", "Connect wallet…"), action: #selector(connectWallet), keyEquivalent: "")
-    private let copyWallet = NSMenuItem(title: Copy.text("Скопировать адрес", "Copy address"), action: #selector(copyWalletAddress), keyEquivalent: "")
+    private let createWallet = NSMenuItem(title: "Create wallet…", action: #selector(makeWallet), keyEquivalent: "")
+    private let linkWallet = NSMenuItem(title: "Connect wallet…", action: #selector(connectWallet), keyEquivalent: "")
+    private let copyWallet = NSMenuItem(title: "Copy address", action: #selector(copyWalletAddress), keyEquivalent: "")
     private let threadMenu = NSMenu()
     private let deviceMenu = NSMenu()
     private let cpuDevice = NSMenuItem(title: "CPU", action: #selector(selectDevice(_:)), keyEquivalent: "")
     private let metalDevice = NSMenuItem(title: "Metal (GPU)", action: #selector(selectDevice(_:)), keyEquivalent: "")
     private let gpuLoadMenuItem = NSMenuItem()
     private let gpuLoadMenu = NSMenu()
-    private let gpuScheduleItem = NSMenuItem(title: Copy.text("Расписание GPU…", "GPU schedule…"),
+    private let gpuScheduleItem = NSMenuItem(title: "GPU schedule…",
                                              action: #selector(configureGPUSchedule), keyEquivalent: "")
 
     private var preference: URL {
@@ -202,10 +197,9 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         balance.isEnabled = false
         blockCount.isEnabled = false
         hashrate.isEnabled = false
-        hashrate.toolTip = Copy.text("Средняя скорость хеширования за 5 секунд", "Average hashrate over 5 seconds")
+        hashrate.toolTip = "Average hashrate over 5 seconds"
         gpuStatus.isEnabled = false
-        gpuStatus.toolTip = Copy.text("Максимум по доступным датчикам GPU и оценка нагрева macOS",
-                                      "Maximum available GPU sensor and macOS thermal state")
+        gpuStatus.toolTip = "Highest reported GPU temperature and macOS thermal state"
         toggle.target = self
         toggle.action = #selector(toggleMining)
         device.submenu = deviceMenu
@@ -222,12 +216,11 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let item = NSMenuItem(title: "\(load)%", action: #selector(selectGPULoad(_:)), keyEquivalent: "")
             item.tag = load
             item.target = self
-            item.toolTip = Copy.text("Майнер считает примерно \(load)% времени",
-                                     "The miner runs for about \(load)% of the time")
+            item.toolTip = "The miner runs for about \(load)% of the time"
             gpuLoadMenu.addItem(item)
         }
         gpuScheduleItem.target = self
-        log.title = Copy.text("Открыть журнал", "Open log")
+        log.title = "Open log"
         log.target = self
         log.action = #selector(openLog)
         threads.submenu = threadMenu
@@ -259,7 +252,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(wallet)
         menu.addItem(.separator())
         menu.addItem(log)
-        let quit = NSMenuItem(title: "Выйти из MFC Miner", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit MFC Miner", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
 
@@ -321,17 +314,17 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showGPUTemperature(_ temperature: Double, thermal: ProcessInfo.ThermalState) {
         let value = temperature.isFinite ? "\(Int(temperature.rounded())) °C" :
-            Copy.text("температура недоступна", "temperature unavailable")
+            "temperature unavailable"
         gpuStatus.title = "GPU · \(value) · \(Self.thermalStateLabel(thermal))"
     }
 
     private static func thermalStateLabel(_ state: ProcessInfo.ThermalState) -> String {
         switch state {
-        case .nominal: return Copy.text("нагрев в норме", "thermal state normal")
-        case .fair: return Copy.text("нагрев слегка повышен", "thermal state elevated")
-        case .serious: return Copy.text("высокий нагрев", "thermal state serious")
-        case .critical: return Copy.text("критический нагрев", "thermal state critical")
-        @unknown default: return Copy.text("состояние нагрева недоступно", "thermal state unavailable")
+        case .nominal: return "thermal state normal"
+        case .fair: return "thermal state elevated"
+        case .serious: return "thermal state serious"
+        case .critical: return "thermal state critical"
+        @unknown default: return "thermal state unavailable"
         }
     }
 
@@ -342,13 +335,13 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         guard let address = payoutAddress,
               let url = URL(string: "https://mf.life/api/mainnet-explorer/accounts/\(address)?limit=1") else {
-            balance.title = Copy.text("Баланс · выбери кошелёк", "Balance · choose a wallet")
+            balance.title = "Balance · choose a wallet"
             return
         }
         let generation = balanceGeneration
         if lastBalance?.address != address {
             lastBalance = nil
-            balance.title = Copy.text("Баланс · загрузка…", "Balance · loading…")
+            balance.title = "Balance · loading…"
         }
 
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
@@ -373,8 +366,8 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         balanceRequest = nil
         if let text {
             lastBalance = (address, text)
-            balance.title = Copy.text("Баланс · \(text) MFC", "Balance · \(text) MFC")
-            balance.toolTip = Copy.text("Баланс по подтверждённым блокам Main Net", "Balance from finalized Main Net blocks")
+            balance.title = "Balance · \(text) MFC"
+            balance.toolTip = "Balance from finalized Main Net blocks"
             if verificationSamples > 0, isMining, let foundBlocks {
                 let uptime = ProcessInfo.processInfo.systemUptime
                 let sample = "MFC_LIVE_CHECK time=\(uptime) threads=\(selected) balance=\(text) blocks=\(foundBlocks)\n"
@@ -382,11 +375,11 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 verificationSamples -= 1
             }
         } else if let lastBalance, lastBalance.address == address {
-            balance.title = Copy.text("Баланс · \(lastBalance.text) MFC (ранее)", "Balance · \(lastBalance.text) MFC (previous)")
-            balance.toolTip = Copy.text("Обозреватель Main Net сейчас недоступен", "Main Net explorer is unavailable")
+            balance.title = "Balance · \(lastBalance.text) MFC (previous)"
+            balance.toolTip = "Main Net explorer is unavailable"
         } else {
-            balance.title = Copy.text("Баланс · недоступен", "Balance · unavailable")
-            balance.toolTip = Copy.text("Обозреватель Main Net сейчас недоступен", "Main Net explorer is unavailable")
+            balance.title = "Balance · unavailable"
+            balance.toolTip = "Main Net explorer is unavailable"
         }
     }
 
@@ -416,7 +409,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try "\(count)\n".write(to: preference, atomically: true, encoding: .utf8)
         } catch {
             let alert = NSAlert(error: error)
-            alert.messageText = Copy.text("Не удалось сохранить число потоков", "Could not save thread count")
+            alert.messageText = "Could not save thread count"
             alert.runModal()
             return
         }
@@ -425,7 +418,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 try worker.control.fileHandleForWriting.write(contentsOf: Data("\(count)\n".utf8))
             } catch {
-                state = Copy.text("Не удалось изменить число потоков", "Could not change thread count")
+                state = "Could not change thread count"
             }
         }
         refresh()
@@ -439,7 +432,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try "\(next.rawValue)\n".write(to: devicePreference, atomically: true, encoding: .utf8)
         } catch {
             let alert = NSAlert(error: error)
-            alert.messageText = Copy.text("Не удалось сохранить устройство", "Could not save device")
+            alert.messageText = "Could not save device"
             alert.runModal()
             return
         }
@@ -467,7 +460,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } catch {
             let alert = NSAlert(error: error)
-            alert.messageText = Copy.text("Не удалось сохранить нагрузку GPU", "Could not save GPU load")
+            alert.messageText = "Could not save GPU load"
             alert.runModal()
             return
         }
@@ -483,7 +476,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try saveGPUSchedule(updated)
         } catch {
             let alert = NSAlert(error: error)
-            alert.messageText = Copy.text("Не удалось сохранить расписание GPU", "Could not save GPU schedule")
+            alert.messageText = "Could not save GPU schedule"
             alert.runModal()
             return
         }
@@ -505,7 +498,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 try worker.control.fileHandleForWriting.write(contentsOf: Data("\(load)\n".utf8))
             } catch {
-                state = Copy.text("Не удалось изменить нагрузку GPU", "Could not change GPU load")
+                state = "Could not change GPU load"
                 refresh()
                 return
             }
@@ -542,23 +535,21 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func connectWallet() {
         guard worker == nil, !walletBusy else { return }
         let alert = NSAlert()
-        alert.messageText = Copy.text("Подключить кошелёк", "Connect wallet")
-        alert.informativeText = Copy.text("Вставь публичный адрес MFC Main Net для наград и баланса.",
-                                          "Enter a public MFC Main Net address for rewards and balance.")
+        alert.messageText = "Connect wallet"
+        alert.informativeText = "Enter a public MFC Main Net address for rewards and balance."
         let addressField = NSTextField(string: "")
         addressField.placeholderString = "mfcx1…"
         addressField.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         addressField.frame = NSRect(x: 0, y: 0, width: 460, height: addressField.intrinsicContentSize.height)
-        addressField.setAccessibilityLabel("Публичный адрес MFC Main Net")
+        addressField.setAccessibilityLabel("Public MFC Main Net address")
         alert.accessoryView = addressField
         alert.window.initialFirstResponder = addressField
-        alert.addButton(withTitle: Copy.text("Подключить", "Connect"))
-        alert.addButton(withTitle: Copy.text("Отмена", "Cancel"))
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         guard let address = WalletReply.mainnetAddress(addressField.stringValue) else {
-            showWalletMessage(Copy.text("Проверь адрес кошелька", "Check the wallet address"),
-                              detail: Copy.text("Адрес Main Net начинается с mfcx1.", "A Main Net address starts with mfcx1."))
+            showWalletMessage("Check the wallet address", detail: "A Main Net address starts with mfcx1.")
             return
         }
         configureWallet(address: address)
@@ -582,16 +573,16 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.walletBusy = false
                 self.refresh()
                 guard let reply else {
-                    self.showWalletMessage(Copy.text("Настройка кошелька прервалась", "Wallet setup stopped"), detail: Copy.text("Попробуй ещё раз.", "Try again."))
+                    self.showWalletMessage("Wallet setup stopped", detail: "Try again.")
                     return
                 }
                 guard let address = reply.address.flatMap(WalletReply.mainnetAddress) else {
-                    self.showWalletMessage(Copy.text("Настройка кошелька прервалась", "Wallet setup stopped"), detail: reply.message ?? Copy.text("Попробуй ещё раз.", "Try again."))
+                    self.showWalletMessage("Wallet setup stopped", detail: reply.message ?? "Try again.")
                     return
                 }
                 if requestedAddress == nil {
                     guard let phrase = reply.recoveryPhrase else {
-                        self.showWalletMessage(Copy.text("Не удалось создать кошелёк", "Could not create wallet"), detail: Copy.text("Попробуй ещё раз.", "Try again."))
+                        self.showWalletMessage("Could not create wallet", detail: "Try again.")
                         return
                     }
                     guard self.confirmRecoveryPhrase(phrase) else { return }
@@ -599,7 +590,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 do {
                     try self.savePayoutAddress(address)
                 } catch {
-                    self.showWalletMessage(Copy.text("Не удалось сохранить адрес", "Could not save address"), detail: Copy.text("Проверь доступ к папке MFC.", "Check access to the application data folder."))
+                    self.showWalletMessage("Could not save address", detail: "Check access to the application data folder.")
                 }
             }
         }
@@ -607,18 +598,17 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func confirmRecoveryPhrase(_ phrase: String) -> Bool {
         let alert = NSAlert()
-        alert.messageText = Copy.text("Фраза восстановления", "Recovery phrase")
-        alert.informativeText = Copy.text("Запиши 12 слов по порядку. Фраза показывается один раз и понадобится для доступа к монетам.",
-                                          "Write down the 12 words in order. This phrase is shown once and is needed to access your coins.")
+        alert.messageText = "Recovery phrase"
+        alert.informativeText = "Write down the 12 words in order. This phrase is shown once and is needed to access your coins."
         let words = NSTextField(wrappingLabelWithString: phrase)
         words.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         words.isSelectable = true
         words.preferredMaxLayoutWidth = 390
         words.frame = NSRect(x: 0, y: 0, width: 390, height: words.fittingSize.height)
-        words.setAccessibilityLabel(Copy.text("Фраза восстановления кошелька", "Wallet recovery phrase"))
+        words.setAccessibilityLabel("Wallet recovery phrase")
         alert.accessoryView = words
-        alert.addButton(withTitle: Copy.text("Фраза сохранена", "Phrase saved")).keyEquivalent = ""
-        alert.addButton(withTitle: Copy.text("Отмена", "Cancel"))
+        alert.addButton(withTitle: "Phrase saved").keyEquivalent = ""
+        alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertFirstButtonReturn
     }
@@ -627,7 +617,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
-        alert.addButton(withTitle: Copy.text("ОК", "OK"))
+        alert.addButton(withTitle: "OK")
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
@@ -644,7 +634,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let newWorker = Worker()
         let id = newWorker.id
         guard let resources = Bundle.main.resourceURL else {
-            state = Copy.text("Ресурсы майнера не найдены", "Miner resources not found")
+            state = "Miner resources not found"
             shouldMine = false
             refresh()
             return
@@ -687,7 +677,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         foundBlocks = 0
         hashesPerSecond = nil
         isMining = false
-        state = Copy.text("Подключение к Main Net", "Connecting to Main Net")
+        state = "Connecting to Main Net"
         refresh()
         do {
             try newWorker.process.run()
@@ -696,7 +686,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             newWorker.reports.fileHandleForReading.readabilityHandler = nil
             worker = nil
             shouldMine = false
-            state = Copy.text("Не удалось запустить майнер", "Could not start miner")
+            state = "Could not start miner"
             refresh()
         }
     }
@@ -722,19 +712,18 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 switch update.state {
                 case "connecting":
                     isMining = false
-                    state = Copy.text("Подключение к Main Net", "Connecting to Main Net")
+                    state = "Connecting to Main Net"
                 case "syncing":
                     isMining = false
                     state = update.height.map {
-                        Copy.text("Синхронизация · блок #\($0)", "Syncing · block #\($0)")
-                    } ?? Copy.text("Синхронизация", "Syncing")
+                        "Syncing · block #\($0)"
+                    } ?? "Syncing"
                 case "mining":
                     isMining = true
                     if let active = update.threads {
-                        state = Copy.text("Майнинг · \(active) \(threadLabel(active))",
-                                          "Mining · \(active) \(threadLabelEnglish(active))")
+                        state = "Mining · \(active) \(threadLabel(active))"
                     } else if engine == .metal {
-                        state = Copy.text("Майнинг · Metal (GPU)", "Mining · Metal (GPU)")
+                        state = "Mining · Metal (GPU)"
                     }
                 case "error": worker.errorMessage = update.message
                 default: break
@@ -773,40 +762,38 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         shouldMine = false
         isMining = false
-        state = previous.stopRequested ? Copy.text("Майнинг остановлен", "Mining stopped") :
-            previous.errorMessage ?? Copy.text("Майнер завершился (код \(code))", "Miner exited (code \(code))")
+        state = previous.stopRequested ? "Mining stopped" :
+            previous.errorMessage ?? "Miner exited (code \(code))"
         refresh()
     }
 
     private func refresh() {
         let stopping = worker?.stopRequested == true
-        status.title = stopping ? Copy.text("Остановка майнера", "Stopping miner") : state
+        status.title = stopping ? "Stopping miner" : state
         if worker != nil, !stopping, isMining {
             if let hashesPerSecond {
-                let rate = String(format: "%.1f", locale: Locale(identifier: "ru_RU"),
+                let rate = String(format: "%.1f", locale: Locale(identifier: "en_US"),
                                   Double(hashesPerSecond) / 1_000_000)
-                hashrate.title = Copy.text("Хешрейт · \(rate) МХ/с", "Hashrate · \(rate) MH/s")
+                hashrate.title = "Hashrate · \(rate) MH/s"
             } else {
-                hashrate.title = Copy.text("Хешрейт · замер…", "Hashrate · measuring…")
+                hashrate.title = "Hashrate · measuring…"
             }
         } else {
-            hashrate.title = Copy.text("Хешрейт · —", "Hashrate · —")
+            hashrate.title = "Hashrate · —"
         }
         blockCount.isHidden = foundBlocks == nil
         if let foundBlocks {
-            let period = worker == nil ? "за последний сеанс" : "за сеанс"
-            blockCount.title = Copy.text("Блоки \(period) · \(foundBlocks)", "Blocks \(period) · \(foundBlocks)")
-            blockCount.toolTip = Copy.text("Блоки, найденные локальным узлом. Награда начисляется после 10 блоков.",
-                                           "Blocks found by the local node. Rewards are credited after 10 blocks.")
+            let label = worker == nil ? "Blocks last session" : "Blocks this session"
+            blockCount.title = "\(label) · \(foundBlocks)"
+            blockCount.toolTip = "Blocks found by the local node. Rewards are credited after 10 blocks."
         }
-        toggle.title = shouldMine ? Copy.text("Остановить майнинг", "Stop mining") : Copy.text("Запустить майнинг", "Start mining")
+        toggle.title = shouldMine ? "Stop mining" : "Start mining"
         toggle.isEnabled = !shouldQuit && !stopping && (worker != nil || (payoutAddress != nil && !walletBusy))
-        device.title = Copy.text("Устройство · \(engine == .metal ? "Metal (GPU)" : "CPU")",
-                                 "Device · \(engine == .metal ? "Metal (GPU)" : "CPU")")
+        device.title = "Device · \(engine == .metal ? "Metal (GPU)" : "CPU")"
         device.isEnabled = !shouldQuit && worker == nil && !walletBusy
         cpuDevice.state = engine == .cpu ? .on : .off
         metalDevice.state = engine == .metal ? .on : .off
-        gpuLoadMenuItem.title = Copy.text("Нагрузка GPU · \(selectedGpuLoad)%", "GPU load · \(selectedGpuLoad)%")
+        gpuLoadMenuItem.title = "GPU load · \(selectedGpuLoad)%"
         gpuLoadMenuItem.isHidden = engine != .metal
         gpuLoadMenuItem.isEnabled = !shouldQuit && !walletBusy && worker?.stopRequested != true
         for item in gpuLoadMenu.items {
@@ -817,27 +804,25 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if gpuSchedule.enabled {
             let day = GPUSchedule.timeLabel(gpuSchedule.dayStart)
             let night = GPUSchedule.timeLabel(gpuSchedule.nightStart)
-            gpuScheduleItem.title = Copy.text("Расписание GPU · \(day)–\(night)…", "GPU schedule · \(day)–\(night)…")
-            gpuScheduleItem.toolTip = Copy.text("Днём \(gpuSchedule.dayLoad)%, ночью 100%. Ручной выбор действует до смены периода.",
-                                                 "Day \(gpuSchedule.dayLoad)%, night 100%. Manual choice lasts until the period changes.")
+            gpuScheduleItem.title = "GPU schedule · \(day)–\(night)…"
+            gpuScheduleItem.toolTip = "Day \(gpuSchedule.dayLoad)%, night 100%. Manual choice lasts until the period changes."
         } else {
-            gpuScheduleItem.title = Copy.text("Расписание GPU…", "GPU schedule…")
-            gpuScheduleItem.toolTip = Copy.text("Настроить автоматическое переключение нагрузки GPU.", "Configure automatic GPU load switching.")
+            gpuScheduleItem.title = "GPU schedule…"
+            gpuScheduleItem.toolTip = "Configure automatic GPU load switching."
         }
         if let payoutAddress {
-            wallet.title = Copy.text("Кошелёк · \(payoutAddress.prefix(10))…\(payoutAddress.suffix(6))",
-                                     "Wallet · \(payoutAddress.prefix(10))…\(payoutAddress.suffix(6))")
+            wallet.title = "Wallet · \(payoutAddress.prefix(10))…\(payoutAddress.suffix(6))"
         } else {
-            wallet.title = Copy.text("Кошелёк", "Wallet")
+            wallet.title = "Wallet"
         }
         wallet.toolTip = payoutAddress
         let canSetWallet = worker == nil && !walletBusy && !shouldQuit
         for item in [createWallet, linkWallet] {
             item.isEnabled = canSetWallet
-            item.toolTip = worker == nil ? nil : Copy.text("Останови майнинг, чтобы сменить адрес для наград.", "Stop mining to change the reward address.")
+            item.toolTip = worker == nil ? nil : "Stop mining to change the reward address."
         }
         copyWallet.isEnabled = payoutAddress != nil
-        threads.title = Copy.text("Потоки · \(selected)", "Threads · \(selected)")
+        threads.title = "Threads · \(selected)"
         threads.isHidden = engine == .metal
         threads.isEnabled = !shouldQuit && engine == .cpu
         for item in threadMenu.items {
@@ -855,15 +840,6 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func threadLabel(_ count: Int) -> String {
-        if (11...14).contains(count % 100) { return "потоков" }
-        switch count % 10 {
-        case 1: return "поток"
-        case 2...4: return "потока"
-        default: return "потоков"
-        }
-    }
-
-    private func threadLabelEnglish(_ count: Int) -> String {
         count == 1 ? "thread" : "threads"
     }
 }
