@@ -1,0 +1,248 @@
+diff --git a/node/src/pow.rs b/node/src/pow.rs
+index 7c3b82a..0a225a1 100644
+--- a/node/src/pow.rs
++++ b/node/src/pow.rs
+@@ -182,20 +182,28 @@ fn retarget(current: U256, elapsed: u64, window: u32) -> U256 {
+     next.max(minimum).min(maximum)
+ }
+ 
+-pub fn find_seal_with_stride(pre_hash: &BlockHash, difficulty: U256, start: u64, stride: u64) -> Vec<u8> {
++pub fn find_seal_with_stride(
++    pre_hash: &BlockHash,
++    difficulty: U256,
++    nonce: &mut u64,
++    stride: u64,
++) -> Option<Vec<u8>> {
++    const BATCH_SIZE: usize = 65_536;
++
+     let target = work_to_target(difficulty);
+-    let mut nonce = start;
+     let stride = stride.max(1);
+-    loop {
+-        let seal = nonce.to_le_bytes().to_vec();
+-        let mut payload = pre_hash.as_bytes().to_vec();
+-        payload.extend_from_slice(&seal);
++    let mut payload = [0u8; 40];
++    payload[..32].copy_from_slice(pre_hash.as_bytes());
++    for _ in 0..BATCH_SIZE {
++        let seal = nonce.to_le_bytes();
++        *nonce = nonce.wrapping_add(stride);
++        payload[32..].copy_from_slice(&seal);
+         let hash = sp_crypto_hashing::sha2_256(&payload);
+         if U256::from_big_endian(&hash) <= target {
+-            return seal;
++            return Some(seal.to_vec());
+         }
+-        nonce = nonce.wrapping_add(stride);
+     }
++    None
+ }
+ 
+ pub struct PowRpc<L, R>
+@@ -281,6 +289,14 @@ where
+ mod tests {
+     use super::*;
+ 
++    fn find_seal(pre_hash: &BlockHash, difficulty: U256, mut nonce: u64, stride: u64) -> Vec<u8> {
++        loop {
++            if let Some(seal) = find_seal_with_stride(pre_hash, difficulty, &mut nonce, stride) {
++                return seal;
++            }
++        }
++    }
++
+     #[test]
+     fn accepts_seal_when_target_is_maximum() {
+         let algorithm = Sha256Algorithm { target: U256::MAX, ..Default::default() };
+@@ -305,7 +321,7 @@ mod tests {
+     fn finds_valid_seal() {
+         let pre_hash = Default::default();
+         let difficulty = target_to_work(U256::MAX / 25_000);
+-        let seal = find_seal_with_stride(&pre_hash, difficulty, 0, 1);
++        let seal = find_seal(&pre_hash, difficulty, 0, 1);
+         let algorithm = Sha256Algorithm::default();
+         let parent = BlockId::Hash(Default::default());
+         assert!(algorithm
+@@ -386,8 +402,8 @@ mod tests {
+     #[test]
+     fn mining_strides_do_not_start_with_duplicate_nonces() {
+         let difficulty = target_to_work(U256::MAX / 25_000);
+-        let even = find_seal_with_stride(&Default::default(), difficulty, 0, 2);
+-        let odd = find_seal_with_stride(&Default::default(), difficulty, 1, 2);
++        let even = find_seal(&Default::default(), difficulty, 0, 2);
++        let odd = find_seal(&Default::default(), difficulty, 1, 2);
+         assert_ne!(even, odd);
+         assert_eq!(even.len(), 8);
+         assert_eq!(odd.len(), 8);
+diff --git a/node/src/service.rs b/node/src/service.rs
+index a51b5c2..7ace950 100644
+--- a/node/src/service.rs
++++ b/node/src/service.rs
+@@ -13,10 +13,10 @@ use solochain_template_runtime::{self, apis::RuntimeApi, opaque::Block};
+ use sp_keyring::Sr25519Keyring;
+ use std::{
+ 	sync::{
+-		atomic::{AtomicBool, Ordering},
+-		Arc,
++		atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
++		Arc, OnceLock,
+ 	},
+-	time::Duration,
++	time::{Duration, Instant},
+ };
+ 
+ pub(crate) type FullClient = sc_service::TFullClient<
+@@ -310,34 +310,108 @@ pub fn new_full<
+ 			worker_task,
+ 		);
+ 		let stop = Arc::new(AtomicBool::new(false));
++		let gate = std::env::var_os("MFCOIN_BENCHMARK_GATE").map(std::path::PathBuf::from);
++		let benchmark = gate.is_some();
++		let thread_control = if benchmark {
++			None
++		} else {
++			std::env::var_os("MFCOIN_MINING_GATE").map(std::path::PathBuf::from)
++		};
++		let initial_limit = if thread_control.is_some() { 0 } else { pow_mining_threads };
++		let active_threads = Arc::new(AtomicUsize::new(initial_limit));
++		let count_hashes = benchmark || thread_control.is_some();
++		let hash_count = Arc::new(AtomicU64::new(0));
++		if let Some(control) = thread_control {
++			let active_threads = active_threads.clone();
++			let hash_count = hash_count.clone();
++			task_manager.spawn_handle().spawn(
++				"pow-thread-control",
++				Some("block-authoring"),
++				async move {
++					let mut previous = 0;
++					let mut sample_start = Instant::now();
++					let mut sample_hashes = 0;
++					loop {
++						let requested = std::fs::read_to_string(&control)
++							.ok()
++							.and_then(|text| text.trim().parse::<usize>().ok())
++							.unwrap_or(0)
++							.min(pow_mining_threads);
++						if requested != previous {
++							active_threads.store(requested, Ordering::Relaxed);
++							eprintln!("MFC_MINING_THREADS active={requested}");
++							previous = requested;
++							sample_start = Instant::now();
++							sample_hashes = hash_count.load(Ordering::Relaxed);
++						}
++						let now = Instant::now();
++						let elapsed = now.duration_since(sample_start);
++						if requested != 0 && elapsed >= Duration::from_secs(5) {
++							let total_hashes = hash_count.load(Ordering::Relaxed);
++							let hashes_per_second =
++								total_hashes.wrapping_sub(sample_hashes) as f64 / elapsed.as_secs_f64();
++							eprintln!("MFC_HASHRATE threads={requested} hps={hashes_per_second:.0}");
++							sample_start = now;
++							sample_hashes = total_hashes;
++						}
++						futures_timer::Delay::new(Duration::from_millis(100)).await;
++					}
++				},
++			);
++		}
++		let benchmark_start = Arc::new(OnceLock::new());
+ 		let mut mining_handles = Vec::new();
+ 		for thread_index in 0..pow_mining_threads {
+ 			let worker = worker.clone();
+ 			let mining_stop = stop.clone();
++			let hash_count = hash_count.clone();
++			let benchmark_start = benchmark_start.clone();
++			let gate = gate.clone();
++			let active_threads = active_threads.clone();
+ 			mining_handles.push(std::thread::spawn(move || {
+ 				futures::executor::block_on(async move {
+ 					let mut version = worker.version();
++					let mut nonce = thread_index as u64;
+ 					loop {
+ 						if mining_stop.load(Ordering::Relaxed) {
+ 							break;
+ 						}
++						if thread_index >= active_threads.load(Ordering::Relaxed)
++							|| gate.as_ref().is_some_and(|path| !path.is_file())
++						{
++							futures_timer::Delay::new(Duration::from_millis(100)).await;
++							continue;
++						}
+ 						let current_version = worker.version();
+ 						if current_version != version {
+ 							version = current_version;
++							nonce = thread_index as u64;
+ 							continue;
+ 						}
+ 						if let Some(metadata) = worker.metadata() {
++							if benchmark {
++								benchmark_start.get_or_init(Instant::now);
++							}
++							let before = nonce;
+ 							let seal = crate::pow::find_seal_with_stride(
+ 								&metadata.pre_hash,
+ 								metadata.difficulty,
+-								thread_index as u64,
++								&mut nonce,
+ 								pow_mining_threads as u64,
+ 							);
++							if count_hashes {
++								// The search advances the nonce once for every hash, including a match.
++								let attempts = nonce.wrapping_sub(before) / pow_mining_threads as u64;
++								hash_count.fetch_add(attempts, Ordering::Relaxed);
++							}
+ 							if worker.version() != version {
+ 								version = worker.version();
++								nonce = thread_index as u64;
+ 								continue;
+ 							}
+-							worker.submit(seal).await;
++							if let Some(seal) = seal {
++								worker.submit(seal).await;
++							}
+ 						} else {
+ 							futures_timer::Delay::new(Duration::from_millis(100)).await;
+ 						}
+@@ -350,7 +424,41 @@ pub fn new_full<
+ 			"pow-lifecycle",
+ 			Some("block-authoring"),
+ 			async move {
+-				let _lifecycle = lifecycle;
++				if benchmark && pow_mining_threads != 0 {
++					let started = loop {
++						if let Some(started) = benchmark_start.get() {
++							break *started;
++						}
++						futures_timer::Delay::new(Duration::from_millis(100)).await;
++					};
++					let deadline = started + Duration::from_secs(300);
++					eprintln!("MFC_BENCH_START threads={pow_mining_threads}");
++					loop {
++						let remaining = deadline.saturating_duration_since(Instant::now());
++						if remaining.is_zero() {
++							break;
++						}
++						futures_timer::Delay::new(remaining.min(Duration::from_secs(15))).await;
++						if Instant::now() < deadline {
++							eprintln!(
++								"MFC_BENCH_SAMPLE hashes={} seconds={:.3}",
++								hash_count.load(Ordering::Relaxed),
++								started.elapsed().as_secs_f64(),
++							);
++						}
++					}
++					// Dropping the lifecycle stops the miners and joins their final batches.
++					drop(lifecycle);
++					let seconds = started.elapsed().as_secs_f64();
++					let hashes = hash_count.load(Ordering::Relaxed);
++					eprintln!(
++						"MFC_BENCH_DONE threads={pow_mining_threads} hashes={hashes} seconds={seconds:.6} mh_s={:.5}",
++						hashes as f64 / seconds / 1e6,
++					);
++				} else {
++					let _lifecycle = lifecycle;
++					futures::future::pending::<()>().await;
++				}
+ 				futures::future::pending::<()>().await
+ 			},
+ 		);
