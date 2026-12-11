@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: windows-preview-${{ github.ref }}
@@ -32,6 +33,14 @@ jobs:
       - name: Install Rust
         shell: pwsh
         run: rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal
+      - name: Download reusable native preview inputs
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force .build\reuse | Out-Null
+          gh run download 48754264418 --repo $env:GITHUB_REPOSITORY --name MFC-Miner-Windows-x64 --dir .build\reuse
       - name: Build and verify Windows x64 package
         shell: pwsh
         run: |
@@ -40,7 +49,7 @@ jobs:
           if (-not $vs) { throw 'Visual Studio 2022 C++ tools were not found.' }
           Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
           Enter-VsDevShell -VsInstallPath $vs -DevCmdArguments '-arch=x64 -host_arch=x64' -SkipAutomaticLocation
-          .\Scripts\build-windows.ps1
+          .\Scripts\build-windows.ps1 -ReuseDirectory .build\reuse
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: MFC-Miner-Windows-x64

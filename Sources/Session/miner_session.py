@@ -16,11 +16,12 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 
 WINDOWS = os.name == "nt"
@@ -206,8 +207,65 @@ def stop_process(process):
         process.wait(timeout=10)
 
 
+class SessionOutput:
+    def __init__(self, log, use_gpu):
+        self.log = log
+        self.use_gpu = use_gpu
+        self.lock = threading.Lock()
+        self.blocks = 0
+        self.sample = None
+        self.error = None
+
+    def collect(self, stream, *, gpu):
+        # The supervisor writes the log. Redirecting two independent append
+        # handles to the same file can overwrite output on Windows.
+        try:
+            with stream:
+                for line in stream:
+                    with self.lock:
+                        self.log.write(line)
+                        if not gpu and "Successfully mined block on top of:" in line:
+                            self.blocks += 1
+                        if gpu == self.use_gpu:
+                            pattern = GPU_HASHRATE_SAMPLE if gpu else HASHRATE_SAMPLE
+                            match = pattern.fullmatch(line.rstrip())
+                            if match:
+                                self.sample = (int(match[1] or 100), int(match[2]), time.monotonic())
+        except (OSError, ValueError) as error:
+            with self.lock:
+                self.error = error
+
+    def stats(self, active, active_since):
+        with self.lock:
+            if self.error is not None:
+                raise RuntimeError(f"Could not read or record miner output: {self.error}") from self.error
+            if active and self.sample is not None:
+                setting, rate, received = self.sample
+                if setting == active and received >= active_since and time.monotonic() - received <= 12:
+                    return self.blocks, rate
+            return self.blocks, None
+
+
 @contextmanager
-def run_node(data_root, port, log, public_key, gate, *, threads):
+def run_worker(command, cwd, output, *, gpu=False, env=None):
+    process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               encoding="utf-8", errors="replace", **MINING_PROCESS)
+    drain = threading.Thread(target=output.collect, args=(process.stdout,), kwargs={"gpu": gpu}, daemon=True)
+    try:
+        drain.start()
+        yield process
+    finally:
+        try:
+            stop_process(process)
+        finally:
+            if drain.ident is None:
+                process.stdout.close()
+            else:
+                drain.join(timeout=3)
+
+
+def run_node(data_root, port, output, public_key, gate, *, threads):
     data_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     command = [str(NODE), "--chain", str(SPEC), "--base-path", str(data_root / "node-data"),
                "--rpc-port", str(port), "--rpc-methods", "safe", "--listen-addr", "/ip4/127.0.0.1/tcp/0",
@@ -217,13 +275,7 @@ def run_node(data_root, port, log, public_key, gate, *, threads):
                "--pow-payout-account", public_key, "--network-backend", "libp2p"]
     env = os.environ.copy()
     env["MFCOIN_MINING_GATE"] = str(gate)
-    with log.open("a", encoding="utf-8") as output:
-        process = subprocess.Popen(command, cwd=CONTENTS, env=env, stdin=subprocess.DEVNULL,
-                                   stdout=output, stderr=subprocess.STDOUT, **MINING_PROCESS)
-        try:
-            yield process
-        finally:
-            stop_process(process)
+    return run_worker(command, CONTENTS, output, env=env)
 
 
 def read_control_chunk():
@@ -249,11 +301,9 @@ def read_commands(read_chunk, buffer, selection, allowed_values):
     return partial, selection
 
 
-@contextmanager
-def run_gpu(executable, port, gate, log):
+def run_gpu(executable, port, gate, output):
     if executable is None:
-        yield None
-        return
+        return nullcontext()
     if WINDOWS:
         # A fixed ASCII gate name is sufficient even with a Unicode profile path.
         command = [str(executable), "--rpc", f"http://127.0.0.1:{port}", "--gate", gate.name]
@@ -261,13 +311,7 @@ def run_gpu(executable, port, gate, log):
     else:
         command = [str(executable), str(port), str(gate)]
         cwd = CONTENTS
-    with log.open("a") as output:
-        worker = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL,
-                                  stdout=output, stderr=subprocess.STDOUT, **MINING_PROCESS)
-        try:
-            yield worker
-        finally:
-            stop_process(worker)
+    return run_worker(command, cwd, output, gpu=True)
 
 
 def ensure_node_key(data_root):
@@ -315,19 +359,19 @@ def serve(data_root, threads, capacity, address=None, gpu_executable=None, gpu_l
     temporary = runtime / f"{session}.tmp"
     emit("connecting", log=log.name)
     ensure_node_key(data_root)
-    with run_node(data_root, port, log, key, gate, threads=0 if use_gpu else capacity) as process:
-        try:
-            with run_gpu(gpu_executable, port, gate, log) as gpu, log.open(
-                "r", encoding="utf-8", errors="replace"
-            ) as mining_log:
+    with log.open("a", encoding="utf-8", buffering=1) as stream:
+        output = SessionOutput(stream, use_gpu)
+        with (
+            run_node(data_root, port, output, key, gate, threads=0 if use_gpu else capacity) as process,
+            run_gpu(gpu_executable, port, gate, output) as gpu,
+        ):
+            try:
                 last_state = None
                 genesis_checked = False
                 reference_height = None
                 last_reference_check = float("-inf")
                 active = 0
-                blocks = 0
-                hashes_per_second = None
-                sample_time = 0
+                active_since = 0
                 while buffer is not None:
                     buffer, selection = read_commands(read_chunk, buffer, selection, allowed)
                     if buffer is None:
@@ -368,36 +412,23 @@ def serve(data_root, threads, capacity, address=None, gpu_executable=None, gpu_l
                         reference_height = None
                     wanted = selection if state == "mining" else 0
                     if wanted != active:
-                        hashes_per_second = None
+                        active_since = time.monotonic()
                         if wanted:
                             temporary.write_text(f"{wanted}\n")
                             temporary.replace(gate)
                         else:
                             gate.unlink(missing_ok=True)
                         active = wanted
-                    for line in mining_log:
-                        if "Successfully mined block on top of:" in line:
-                            blocks += 1
-                        if use_gpu:
-                            match = GPU_HASHRATE_SAMPLE.fullmatch(line.rstrip())
-                            sample_matches_active = match and int(match[1] or 100) == active
-                        else:
-                            match = HASHRATE_SAMPLE.fullmatch(line.rstrip())
-                            sample_matches_active = match and int(match[1]) == active
-                        if sample_matches_active:
-                            hashes_per_second = int(match[2])
-                            sample_time = time.monotonic()
-                    if not active or time.monotonic() - sample_time > 12:
-                        hashes_per_second = None
+                    blocks, hashes_per_second = output.stats(active, active_since)
                     current = (state, height if state == "syncing" else None, active, blocks, hashes_per_second)
                     if current != last_state:
                         emit(state, height=current[1], threads=None if use_gpu else active or None,
                              gpuLoad=active if use_gpu and active else None, blocks=blocks,
                              hashesPerSecond=hashes_per_second)
                         last_state = current
-        finally:
-            gate.unlink(missing_ok=True)
-            temporary.unlink(missing_ok=True)
+            finally:
+                gate.unlink(missing_ok=True)
+                temporary.unlink(missing_ok=True)
 
 
 def main():

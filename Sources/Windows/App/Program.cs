@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Net.Http.Json;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace MFCMiner;
@@ -15,6 +17,46 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         Application.Run(new MinerContext());
+    }
+}
+
+internal static class TrayGlyph
+{
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(nint handle);
+
+    public static Icon Create(bool active)
+    {
+        var size = SystemInformation.SmallIconSize;
+        using var bitmap = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.Clear(Color.Transparent);
+            graphics.ScaleTransform(size.Width / 32f, size.Height / 32f);
+            using var hammer = new GraphicsPath();
+            hammer.AddPolygon(new PointF[] {
+                new(4, 5), new(15, 4), new(20, 8), new(17, 12),
+                new(13, 11), new(27, 24), new(24, 28), new(10, 15),
+                new(7, 17), new(3, 12)
+            });
+            using var border = new Pen(Color.FromArgb(30, 30, 32), 4) { LineJoin = LineJoin.Round };
+            using var outline = new Pen(Color.WhiteSmoke, 1.8f) { LineJoin = LineJoin.Round };
+            graphics.DrawPath(border, hammer);
+            if (active) graphics.FillPath(Brushes.WhiteSmoke, hammer);
+            graphics.DrawPath(outline, hammer);
+        }
+        var handle = bitmap.GetHicon();
+        try
+        {
+            using var trayIcon = Icon.FromHandle(handle);
+            return (Icon)trayIcon.Clone();
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
     }
 }
 
@@ -61,6 +103,8 @@ internal sealed class MinerContext : ApplicationContext
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MFC Miner");
     private readonly string baseDirectory = AppContext.BaseDirectory;
     private readonly NotifyIcon icon;
+    private readonly Icon idleIcon = TrayGlyph.Create(false);
+    private readonly Icon activeIcon = TrayGlyph.Create(true);
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem statusItem = new("MFC Miner · stopped");
     private readonly ToolStripMenuItem balanceItem = new("Balance · loading…");
@@ -89,6 +133,7 @@ internal sealed class MinerContext : ApplicationContext
     private string? workerError;
     private string? sessionLog;
     private string? payoutAddress;
+    private string? phase;
     private string state = "Mining stopped";
     private int blocks;
     private ulong? hashrate;
@@ -160,7 +205,7 @@ internal sealed class MinerContext : ApplicationContext
         foreach (var item in new[] { statusItem, balanceItem, blocksItem, hashrateItem })
             item.Enabled = false;
         menu.Opening += (_, _) => RefreshMenu();
-        icon = new NotifyIcon { Icon = SystemIcons.Application, Text = "MFC Miner", ContextMenuStrip = menu, Visible = true };
+        icon = new NotifyIcon { Icon = idleIcon, Text = "MFC Miner", ContextMenuStrip = menu, Visible = true };
         icon.DoubleClick += (_, _) => menu.Show(Cursor.Position);
         refreshTimer.Tick += async (_, _) => { ApplySchedule(); await RefreshBalance(); RefreshMenu(); };
         refreshTimer.Start();
@@ -258,6 +303,7 @@ internal sealed class MinerContext : ApplicationContext
             sessionLog = null;
             stoppingTask = null;
             state = "Connecting to Main Net";
+            phase = "connecting";
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             workerExit = ObserveWorkerAsync(process, id);
@@ -313,6 +359,7 @@ internal sealed class MinerContext : ApplicationContext
         worker = null;
         workerId = Guid.Empty;
         workerExit = null;
+        phase = null;
         hashrate = null;
         activeLoad = null;
         stopping = false;
@@ -328,6 +375,7 @@ internal sealed class MinerContext : ApplicationContext
         {
             var update = JsonSerializer.Deserialize<Update>(line, JsonOptions);
             if (update is null) return;
+            phase = update.State;
             state = update.State switch { "mining" => cuda ? $"Mining · CUDA" : $"Mining · {update.Threads} threads",
                 "syncing" => update.Height is null ? "Synchronizing" : $"Synchronizing · block #{update.Height}",
                 "connecting" => "Connecting to Main Net", "error" => update.Message ?? "Miner error", _ => state };
@@ -352,11 +400,20 @@ internal sealed class MinerContext : ApplicationContext
 
     private void RefreshMenu()
     {
+        var image = worker is not null && !stopping ? activeIcon : idleIcon;
+        if (!ReferenceEquals(icon.Icon, image)) icon.Icon = image;
         statusItem.Text = "MFC Miner · " + (stopping ? "Stopping miner" : state);
         toggleItem.Text = worker is null ? "Start mining" : "Stop mining";
         toggleItem.Enabled = !exiting && !stopping && !walletBusy;
         blocksItem.Text = $"Blocks this session · {blocks}";
-        hashrateItem.Text = hashrate is null ? "Hashrate · —" : $"Hashrate · {hashrate.Value / 1_000_000d:0.0} MH/s";
+        hashrateItem.Text = "Hashrate · " + (stopping ? "—" : phase switch
+        {
+            "connecting" => "waiting for Main Net",
+            "syncing" => "waiting for sync",
+            "mining" when hashrate is { } rate => $"{rate / 1_000_000d:0.0} MH/s",
+            "mining" => "measuring…",
+            _ => "—"
+        });
         modeItem.Text = cuda ? $"Device · CUDA ({activeLoad ?? schedule.CurrentLoad(DateTime.Now) ?? selectedLoad}%)"
             : $"Device · CPU ({selectedThreads} threads)";
         cpuItem.Checked = !cuda;
@@ -567,6 +624,8 @@ internal sealed class MinerContext : ApplicationContext
         http.Dispose();
         refreshTimer.Dispose();
         icon.Dispose();
+        idleIcon.Dispose();
+        activeIcon.Dispose();
         base.ExitThreadCore();
     }
 }
