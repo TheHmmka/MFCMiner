@@ -1,0 +1,401 @@
+diff --git a/mining/cuda-sha256.cu b/mining/cuda-sha256.cu
+index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f27306500256410dd65 100644
+--- a/mining/cuda-sha256.cu
++++ b/mining/cuda-sha256.cu
+@@ -1,5 +1,23 @@
++#ifdef _WIN32
++#define WIN32_LEAN_AND_MEAN
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <winsock2.h>
++#include <ws2tcpip.h>
++#include <windows.h>
++#include <bcrypt.h>
++#pragma comment(lib, "bcrypt.lib")
++#pragma comment(lib, "ws2_32.lib")
++#endif
+ #include <cuda_runtime.h>
++#ifdef _WIN32
++#else
+ #include <openssl/sha.h>
++#include <netdb.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#endif
+ 
+ #include <algorithm>
+ #include <array>
+@@ -9,17 +27,35 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <iomanip>
++#include <fstream>
+ #include <iostream>
+-#include <netdb.h>
+ #include <random>
+ #include <sstream>
+ #include <stdexcept>
+ #include <string>
+-#include <sys/socket.h>
+ #include <thread>
+-#include <unistd.h>
+ #include <vector>
+ 
++#ifdef _WIN32
++using socket_t = SOCKET;
++using socket_size_t = int;
++constexpr socket_t invalid_socket = INVALID_SOCKET;
++#else
++using socket_t = int;
++using socket_size_t = ssize_t;
++constexpr socket_t invalid_socket = -1;
++#endif
++
++#ifdef _WIN32
++struct WinsockGuard {
++    WinsockGuard() {
++        WSADATA data{};
++        if (WSAStartup(MAKEWORD(2, 2), &data) != 0) throw std::runtime_error("WSAStartup failed");
++    }
++    ~WinsockGuard() { WSACleanup(); }
++};
++#endif
++
+ __device__ __constant__ uint32_t SHA256_K[64] = {
+     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+@@ -144,10 +180,49 @@ std::array<uint8_t, 32> referenceHash(const std::vector<uint8_t>& preHash, uint6
+     std::copy(preHash.begin(), preHash.end(), payload);
+     for (int index = 0; index < 8; ++index) payload[32 + index] = static_cast<uint8_t>(nonce >> (index * 8));
+     std::array<uint8_t, 32> digest{};
++#ifdef _WIN32
++    BCRYPT_ALG_HANDLE algorithm = nullptr;
++    BCRYPT_HASH_HANDLE hash = nullptr;
++    ULONG objectLength = 0;
++    ULONG propertyLength = 0;
++    std::vector<uint8_t> object;
++    if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0 ||
++        BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectLength),
++                          sizeof(objectLength), &propertyLength, 0) != 0) {
++        if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
++        throw std::runtime_error("Windows CNG SHA-256 provider failed");
++    }
++    object.resize(objectLength);
++    if (BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) != 0 ||
++        BCryptHashData(hash, payload, sizeof(payload), 0) != 0 ||
++        BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) != 0) {
++        if (hash) BCryptDestroyHash(hash);
++        if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
++        throw std::runtime_error("Windows CNG SHA-256 self-test failed");
++    }
++    BCryptDestroyHash(hash);
++    BCryptCloseAlgorithmProvider(algorithm, 0);
++#else
+     SHA256(payload, sizeof(payload), digest.data());
++#endif
+     return digest;
+ }
+ 
++bool hostSelfTest() {
++    std::vector<uint8_t> preHash(32);
++    for (size_t index = 0; index < preHash.size(); ++index) {
++        preHash[index] = static_cast<uint8_t>(index);
++    }
++    const auto digest = referenceHash(preHash, 0);
++    const std::string expected = "a9d6e500293a88bd38cbe213d07ab71f8cb2258552072a01bdf1c40be527f4d0";
++    std::ostringstream actual;
++    actual << std::hex << std::setfill('0');
++    for (const uint8_t byte : digest) actual << std::setw(2) << static_cast<unsigned>(byte);
++    if (actual.str() != expected) throw std::runtime_error("host SHA-256 self-test mismatch");
++    std::cout << "host-self-test: SHA-256 vector passed\n" << std::flush;
++    return true;
++}
++
+ std::string sealHex(uint64_t nonce) {
+     std::ostringstream output;
+     output << "0x" << std::hex << std::setfill('0');
+@@ -186,29 +261,52 @@ std::string httpPost(const std::string& url, const std::string& body) {
+     hints.ai_socktype = SOCK_STREAM;
+     addrinfo* addresses = nullptr;
+     const int status = getaddrinfo(endpoint.host.c_str(), endpoint.port.c_str(), &hints, &addresses);
+-    if (status != 0) throw std::runtime_error(std::string("RPC DNS lookup failed: ") + gai_strerror(status));
+-    int socketFd = -1;
++    if (status != 0) throw std::runtime_error(std::string("RPC DNS lookup failed: ") +
++#ifdef _WIN32
++                                               gai_strerrorA(status));
++#else
++                                               gai_strerror(status));
++#endif
++    socket_t socketFd = invalid_socket;
+     for (addrinfo* address = addresses; address; address = address->ai_next) {
+         socketFd = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
+-        if (socketFd < 0) continue;
++        if (socketFd == invalid_socket) continue;
++#ifdef _WIN32
++        const DWORD timeout = 5000;
++        setsockopt(socketFd, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
++        setsockopt(socketFd, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
++#else
+         timeval timeout{5, 0};
+         setsockopt(socketFd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+         setsockopt(socketFd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
++#endif
+         if (connect(socketFd, address->ai_addr, address->ai_addrlen) == 0) break;
++#ifdef _WIN32
++        closesocket(socketFd);
++#else
+         close(socketFd);
+-        socketFd = -1;
++#endif
++        socketFd = invalid_socket;
+     }
+     freeaddrinfo(addresses);
+-    if (socketFd < 0) throw std::runtime_error("RPC connection failed");
++    if (socketFd == invalid_socket) throw std::runtime_error("RPC connection failed");
+     std::ostringstream request;
+     request << "POST " << endpoint.path << " HTTP/1.0\r\nHost: " << endpoint.host << ":" << endpoint.port << "\r\n"
+             << "Content-Type: application/json\r\nContent-Length: " << body.size() << "\r\nConnection: close\r\n\r\n" << body;
+     const std::string wire = request.str();
+     size_t sent = 0;
+     while (sent < wire.size()) {
+-        const ssize_t count = send(socketFd, wire.data() + sent, wire.size() - sent, MSG_NOSIGNAL);
++#ifdef _WIN32
++        const socket_size_t count = send(socketFd, wire.data() + sent, static_cast<int>(wire.size() - sent), 0);
++#else
++        const socket_size_t count = send(socketFd, wire.data() + sent, wire.size() - sent, MSG_NOSIGNAL);
++#endif
+         if (count <= 0) {
++#ifdef _WIN32
++            closesocket(socketFd);
++#else
+             close(socketFd);
++#endif
+             throw std::runtime_error("RPC write failed");
+         }
+         sent += static_cast<size_t>(count);
+@@ -216,9 +314,13 @@ std::string httpPost(const std::string& url, const std::string& body) {
+     std::string response;
+     char buffer[8192];
+     while (true) {
+-        const ssize_t count = recv(socketFd, buffer, sizeof(buffer), 0);
++        const socket_size_t count = recv(socketFd, buffer, sizeof(buffer), 0);
+         if (count < 0) {
++#ifdef _WIN32
++            closesocket(socketFd);
++#else
+             close(socketFd);
++#endif
+             throw std::runtime_error("RPC read failed");
+         }
+         if (count == 0) break;
+@@ -228,7 +330,11 @@ std::string httpPost(const std::string& url, const std::string& body) {
+         }
+         response.append(buffer, static_cast<size_t>(count));
+     }
++#ifdef _WIN32
++    closesocket(socketFd);
++#else
+     close(socketFd);
++#endif
+     const size_t statusEnd = response.find("\r\n");
+     if (statusEnd == std::string::npos || response.substr(0, statusEnd).find(" 200 ") == std::string::npos) {
+         throw std::runtime_error("RPC returned a non-200 response: " + response.substr(0, statusEnd));
+@@ -270,19 +376,61 @@ bool hostMeetsTarget(const std::array<uint8_t, 32>& digest, const std::vector<ui
+     return true;
+ }
+ 
++int readGate(const std::string& path) {
++    if (path.empty()) return 100;
++#ifdef _WIN32
++    HANDLE handle = CreateFileA(path.c_str(), GENERIC_READ,
++                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
++    if (handle == INVALID_HANDLE_VALUE) return 0;
++    char buffer[16]{};
++    DWORD read = 0;
++    const bool success = ReadFile(handle, buffer, sizeof(buffer) - 1, &read, nullptr);
++    CloseHandle(handle);
++    if (!success) return 0;
++    int load = 0;
++    if (sscanf_s(buffer, "%d", &load) != 1) return 0;
++#else
++    std::ifstream input(path);
++    int load = 0;
++    if (!(input >> load)) return 0;
++#endif
++    if (load != 25 && load != 50 && load != 75 && load != 100) return 0;
++    return load;
++}
++
+ void mineOnline(const std::string& url, uint32_t* devicePreHash, uint32_t* deviceTarget,
+                 unsigned long long* deviceResult, uint32_t blocks, uint32_t threads,
+-                uint32_t iterations, uint64_t secondsLimit, uint64_t startNonce) {
++                uint32_t iterations, uint64_t secondsLimit, uint64_t startNonce,
++                const std::string& gatePath) {
+     const uint64_t attemptsPerLaunch = static_cast<uint64_t>(blocks) * threads * iterations;
+     const unsigned long long notFound = ~0ULL;
+     uint64_t attempts = 0;
++    uint64_t windowAttempts = 0;
+     uint64_t base = startNonce;
+-    double computeSeconds = 0;
+     const auto started = std::chrono::steady_clock::now();
+-    auto report = started;
++    auto windowStarted = started;
++    auto lastGateNotice = started;
++    int currentLoad = 0;
+     while (true) {
+         const double uptime = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+         if (secondsLimit && uptime >= secondsLimit) break;
++        const int load = readGate(gatePath);
++        if (load == 0) {
++            windowAttempts = 0;
++            windowStarted = std::chrono::steady_clock::now();
++            if (std::chrono::steady_clock::now() - lastGateNotice >= std::chrono::seconds(5)) {
++                std::cout << "MFC_CUDA_HASHRATE load=0 hps=0\n" << std::flush;
++                lastGateNotice = std::chrono::steady_clock::now();
++            }
++            std::this_thread::sleep_for(std::chrono::milliseconds(100));
++            continue;
++        }
++        if (load != currentLoad) {
++            windowAttempts = 0;
++            windowStarted = std::chrono::steady_clock::now();
++        }
++        currentLoad = load;
+         try {
+             const std::string work = rpcPost(url, "mfc_powWork", "[]");
+             if (work.find("\"result\":null") != std::string::npos) {
+@@ -301,12 +449,15 @@ void mineOnline(const std::string& url, uint32_t* devicePreHash, uint32_t* devic
+             mineKernel<<<blocks, threads>>>(devicePreHash, deviceTarget, base, iterations, deviceResult);
+             check(cudaGetLastError(), "online mineKernel launch");
+             check(cudaDeviceSynchronize(), "online mineKernel synchronization");
+-            computeSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - kernelStarted).count();
++            const double kernelSeconds = std::chrono::duration<double>(
++                std::chrono::steady_clock::now() - kernelStarted).count();
+             attempts += attemptsPerLaunch;
++            windowAttempts += attemptsPerLaunch;
+             base += attemptsPerLaunch;
+             unsigned long long found = notFound;
+             check(cudaMemcpy(&found, deviceResult, sizeof(found), cudaMemcpyDeviceToHost), "copy online result");
+             if (found != notFound) {
++                if (readGate(gatePath) == 0) continue;
+                 const auto digest = referenceHash(preHashBytes, found);
+                 if (!hostMeetsTarget(digest, target)) throw std::runtime_error("GPU returned an invalid online seal");
+                 const std::string seal = sealHex(found);
+@@ -315,19 +466,28 @@ void mineOnline(const std::string& url, uint32_t* devicePreHash, uint32_t* devic
+                           << bestHash << " · " << seal << "\n";
+             }
+             const auto now = std::chrono::steady_clock::now();
+-            if (now - report >= std::chrono::seconds(5)) {
+-                std::cout << "online: " << static_cast<uint64_t>(std::chrono::duration<double>(now - started).count())
+-                          << " s · " << std::fixed << std::setprecision(3) << attempts / computeSeconds / 1e9
+-                          << " GH/s · " << attempts << " hashes\n";
+-                report = now;
++            if (now - windowStarted >= std::chrono::seconds(5)) {
++                const double hashesPerSecond = windowAttempts /
++                    std::max(std::chrono::duration<double>(now - windowStarted).count(), 0.001);
++                std::cout << "MFC_CUDA_HASHRATE load=" << currentLoad << " hps="
++                          << static_cast<uint64_t>(hashesPerSecond) << "\n" << std::flush;
++                windowAttempts = 0;
++                windowStarted = now;
++            }
++            if (load < 100) {
++                const auto pause = std::chrono.duration<double>(
++                    kernelSeconds * (100.0 - load) / load);
++                std::this_thread::sleep_for(pause);
+             }
+         } catch (const std::exception& error) {
+             std::cerr << "online error: " << error.what() << "\n";
+             std::this_thread::sleep_for(std::chrono::seconds(2));
+         }
+     }
+-    std::cout << "online result: " << attempts << " hashes · " << std::fixed << std::setprecision(3)
+-              << attempts / computeSeconds / 1e9 << " GH/s\n";
++    const auto finished = std::chrono::steady_clock::now();
++    const double elapsed = std::chrono::duration<double>(finished - windowStarted).count();
++    std::cout << "MFC_CUDA_HASHRATE load=" << currentLoad << " hps="
++              << static_cast<uint64_t>(windowAttempts / std::max(elapsed, 0.001)) << "\n" << std::flush;
+ }
+ 
+ uint64_t positiveInteger(const char* value, const char* option) {
+@@ -355,6 +515,9 @@ uint64_t randomNonce() {
+ 
+ int main(int argc, char** argv) {
+     try {
++#ifdef _WIN32
++        WinsockGuard winsock;
++#endif
+         uint64_t seconds = 30;
+         uint32_t blocks = 2048;
+         uint32_t threads = 256;
+@@ -362,7 +525,9 @@ int main(int argc, char** argv) {
+         std::string preHashHex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+         std::string targetHex;
+         std::string rpcUrl;
++        std::string gatePath;
+         bool validateOnly = false;
++        bool hostOnly = false;
+         bool secondsSet = false;
+         int deviceIndex = 0;
+         uint64_t startNonce = 0;
+@@ -371,8 +536,10 @@ int main(int argc, char** argv) {
+             const std::string option = argv[index];
+             if (option == "--help") {
+                 std::cout << "Usage: mfcoin-cuda-miner [--rpc HTTP_URL] [--seconds N] [--blocks N] [--threads N] [--iterations N]"
+-                             " [--pre-hash HEX32] [--target HEX32] [--device N] [--nonce-offset N] [--validate-only]\n"
++                             " [--pre-hash HEX32] [--target HEX32] [--device N] [--nonce-offset N] [--gate PATH] [--validate-only]\n"
++                             "  --host-self-test  run the Windows CNG SHA-256 vector without CUDA\n"
+                              "  --device N        CUDA device index (default 0)\n"
++                             "  --gate PATH       read 25/50/75/100 duty-cycle load; missing pauses mining\n"
+                              "  --nonce-offset N  first nonce to scan (default: random 64-bit value)\n";
+                 return 0;
+             }
+@@ -380,6 +547,10 @@ int main(int argc, char** argv) {
+                 validateOnly = true;
+                 continue;
+             }
++            if (option == "--host-self-test") {
++                hostOnly = true;
++                continue;
++            }
+             if (index + 1 >= argc) throw std::runtime_error("Missing value for " + option);
+             const char* value = argv[++index];
+             if (option == "--seconds") { seconds = positiveInteger(value, "--seconds"); secondsSet = true; }
+@@ -389,6 +560,7 @@ int main(int argc, char** argv) {
+             else if (option == "--pre-hash") preHashHex = value;
+             else if (option == "--target") targetHex = value;
+             else if (option == "--rpc") rpcUrl = value;
++            else if (option == "--gate") gatePath = value;
+             else if (option == "--device") {
+                 const uint64_t parsed = unsignedInteger(value, "--device");
+                 if (parsed > 1024) throw std::runtime_error("--device is out of range");
+@@ -398,6 +570,10 @@ int main(int argc, char** argv) {
+             else throw std::runtime_error("Unknown option: " + option);
+         }
+         if (threads > 1024) throw std::runtime_error("--threads cannot exceed 1024");
++        if (hostOnly) {
++            hostSelfTest();
++            return 0;
++        }
+         int deviceCount = 0;
+         check(cudaGetDeviceCount(&deviceCount), "cudaGetDeviceCount");
+         if (deviceIndex >= deviceCount) {
+@@ -442,7 +618,7 @@ int main(int argc, char** argv) {
+         }
+         cudaFree(deviceNonces);
+         cudaFree(deviceDigests);
+-        std::cout << "self-test: " << testNonces.size() << "/" << testNonces.size() << " GPU hashes match OpenSSL\n";
++        std::cout << "self-test: " << testNonces.size() << "/" << testNonces.size() << " GPU hashes match reference SHA-256\n";
+         if (validateOnly) return 0;
+ 
+         cudaDeviceProp properties{};
+@@ -455,7 +631,7 @@ int main(int argc, char** argv) {
+         std::cout << "mode: " << (!rpcUrl.empty() ? "online" : targetHex.empty() ? "benchmark" : "seal search") << " · blocks " << blocks
+                   << " · threads " << threads << " · iterations " << iterations << "\n";
+         if (!rpcUrl.empty()) {
+-            mineOnline(rpcUrl, devicePreHash, deviceTarget, deviceResult, blocks, threads, iterations, secondsSet ? seconds : 0, startNonce);
++            mineOnline(rpcUrl, devicePreHash, deviceTarget, deviceResult, blocks, threads, iterations, secondsSet ? seconds : 0, startNonce, gatePath);
+             return 0;
+         }
+ 

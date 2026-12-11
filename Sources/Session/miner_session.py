@@ -1,12 +1,12 @@
 """MFC Miner session supervisor.
 
 The first argument is the private, per-user data directory.  The remaining
-arguments retain the menu-bar miner protocol: ``threads [address]`` or
-``threads address --metal helper load``.
+arguments use ``threads [address]`` for CPU mining and
+``threads address --metal helper load`` or ``--cuda helper load`` for GPU mining.
 """
 import datetime
 import errno
-import fcntl
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -23,9 +23,26 @@ import uuid
 from contextlib import contextmanager
 
 
+WINDOWS = os.name == "nt"
+if WINDOWS:
+    # -I drops the script directory from sys.path. Load our adjacent helper
+    # by its exact path while keeping the embedded interpreter isolated.
+    module_spec = importlib.util.spec_from_file_location(
+        "windows_process", Path(__file__).with_name("windows_process.py")
+    )
+    windows_process = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(windows_process)
+else:
+    import fcntl
+
 CONTENTS = Path(__file__).resolve().parents[2]
-NODE = CONTENTS / "Helpers" / "mfc-node"
+NODE = CONTENTS / "Helpers" / ("mfc-node.exe" if WINDOWS else "mfc-node")
 SPEC = CONTENTS / "Resources" / "chain-spec.raw.json"
+CURL = str(Path(os.environ["SystemRoot"]) / "System32" / "curl.exe") if WINDOWS else "/usr/bin/curl"
+QUIET_PROCESS = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
+MINING_PROCESS = windows_process.hidden_console() if WINDOWS else {}
+GPU_BACKEND = "CUDA" if WINDOWS else "Metal"
+GPU_OPTION = "--cuda" if WINDOWS else "--metal"
 MAINNET_GENESIS = "0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1be2be7e"
 STATUS_URL = "https://mf.life/api/mainnet/network-status"
 CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
@@ -35,7 +52,7 @@ BECH32M = 0x2BC830A3
 MFC_ADDRESS = re.compile(r"mfcx1[023456789acdefghjklmnpqrstuvwxyz]{59}")
 PUBLIC_KEY = re.compile(r"0x[0-9a-f]{64}")
 HASHRATE_SAMPLE = re.compile(r"^MFC_HASHRATE threads=(\d+) hps=(\d+)$")
-METAL_HASHRATE_SAMPLE = re.compile(r"^MFC_METAL_HASHRATE(?: load=(\d+))? hps=(\d+)$")
+GPU_HASHRATE_SAMPLE = re.compile(rf"^MFC_{GPU_BACKEND.upper()}_HASHRATE(?: load=(\d+))? hps=(\d+)$")
 GPU_LOAD_LEVELS = (25, 50, 75, 100)
 RPC_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -123,7 +140,7 @@ def create_wallet():
     try:
         account = json.loads(subprocess.check_output(
             [str(NODE), "key", "generate", "--scheme", "sr25519", "--output-type", "json", "--words", "12"],
-            cwd=CONTENTS, timeout=10, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=CONTENTS, timeout=10, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **QUIET_PROCESS,
         ))
         key, phrase = account["publicKey"].lower(), account["secretPhrase"]
         if not PUBLIC_KEY.fullmatch(key) or not re.fullmatch(r"[a-z]+(?: [a-z]+){11}", phrase):
@@ -151,11 +168,10 @@ def local_status(port):
 
 
 def remote_head(timeout=3):
-    # Stock curl uses the system Keychain trust store on macOS, unlike a bare
-    # embedded Python build.  Only the official status endpoint is queried.
+    # Use the system curl for the platform trust store.
     output = subprocess.check_output(
-        ["/usr/bin/curl", "--disable", "-fSs", "--proto", "=https", "--max-time", str(timeout), STATUS_URL],
-        stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout + 2,
+        [CURL, "--disable", "-fSs", "--proto", "=https", "--max-time", str(timeout), STATUS_URL],
+        stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout + 2, **QUIET_PROCESS,
     )
     payload = json.loads(output)
     if payload.get("status") != "synced" or "Mainnet MFC20" not in payload.get("chain", ""):
@@ -172,16 +188,22 @@ def reserve_local_port():
 def stop_process(process):
     if process.poll() is not None:
         return
-    process.send_signal(signal.SIGINT)
-    try:
-        process.wait(timeout=25)
-    except subprocess.TimeoutExpired:
-        process.terminate()
+    if WINDOWS:
+        if windows_process.interrupt_console(process, timeout=25):
+            return
+    else:
+        process.send_signal(signal.SIGINT)
         try:
-            process.wait(timeout=10)
+            process.wait(timeout=25)
+            return
         except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=10)
+            pass
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=10)
 
 
 @contextmanager
@@ -190,23 +212,30 @@ def run_node(data_root, port, log, public_key, gate, *, threads):
     command = [str(NODE), "--chain", str(SPEC), "--base-path", str(data_root / "node-data"),
                "--rpc-port", str(port), "--rpc-methods", "safe", "--listen-addr", "/ip4/127.0.0.1/tcp/0",
                "--no-mdns", "--no-prometheus", "--no-telemetry", "--offchain-worker", "never",
-               "--name", "mfc-mac-miner", "--validator", "--pow-mining-threads", str(threads),
+               "--name", "mfc-windows-miner" if WINDOWS else "mfc-mac-miner",
+               "--validator", "--pow-mining-threads", str(threads),
                "--pow-payout-account", public_key, "--network-backend", "libp2p"]
     env = os.environ.copy()
     env["MFCOIN_MINING_GATE"] = str(gate)
     with log.open("a", encoding="utf-8") as output:
         process = subprocess.Popen(command, cwd=CONTENTS, env=env, stdin=subprocess.DEVNULL,
-                                   stdout=output, stderr=subprocess.STDOUT)
+                                   stdout=output, stderr=subprocess.STDOUT, **MINING_PROCESS)
         try:
             yield process
         finally:
             stop_process(process)
 
 
-def read_commands(buffer, selection, allowed_values):
+def read_control_chunk():
     if not select.select([sys.stdin.fileno()], [], [], 1)[0]:
+        return None
+    return os.read(sys.stdin.fileno(), 4096)
+
+
+def read_commands(read_chunk, buffer, selection, allowed_values):
+    chunk = read_chunk()
+    if chunk is None:
         return buffer, selection
-    chunk = os.read(sys.stdin.fileno(), 4096)
     if not chunk:
         return None, selection
     *commands, partial = (buffer + chunk).split(b"\n")
@@ -221,13 +250,20 @@ def read_commands(buffer, selection, allowed_values):
 
 
 @contextmanager
-def run_metal(executable, port, gate, log):
+def run_gpu(executable, port, gate, log):
     if executable is None:
         yield None
         return
+    if WINDOWS:
+        # A fixed ASCII gate name is sufficient even with a Unicode profile path.
+        command = [str(executable), "--rpc", f"http://127.0.0.1:{port}", "--gate", gate.name]
+        cwd = gate.parent
+    else:
+        command = [str(executable), str(port), str(gate)]
+        cwd = CONTENTS
     with log.open("a") as output:
-        worker = subprocess.Popen([str(executable), str(port), str(gate)], cwd=CONTENTS,
-                                  stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
+        worker = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL,
+                                  stdout=output, stderr=subprocess.STDOUT, **MINING_PROCESS)
         try:
             yield worker
         finally:
@@ -240,7 +276,7 @@ def ensure_node_key(data_root):
     if key_path.is_symlink():
         raise RuntimeError("The local node's network key must be stored in a regular file.")
     if key_path.exists():
-        if not key_path.is_file() or (key_path.stat().st_mode & 0o077):
+        if not key_path.is_file() or (not WINDOWS and key_path.stat().st_mode & 0o077):
             raise RuntimeError("Only the owner may access the local node's network key.")
         return
     node_data.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -248,21 +284,22 @@ def ensure_node_key(data_root):
         subprocess.run(
             [str(NODE), "key", "generate-node-key", "--chain", str(SPEC), "--base-path", str(node_data)],
             cwd=CONTENTS, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=15, check=True,
+            stderr=subprocess.DEVNULL, timeout=15, check=True, **QUIET_PROCESS,
         )
     except (OSError, subprocess.SubprocessError):
         raise RuntimeError("Could not create the local node's network key.") from None
-    if key_path.is_symlink() or not key_path.is_file() or (key_path.stat().st_mode & 0o077):
+    if key_path.is_symlink() or not key_path.is_file() or (not WINDOWS and key_path.stat().st_mode & 0o077):
         raise RuntimeError("The local node could not save its private network key.")
 
 
-def serve(data_root, threads, capacity, address=None, metal_executable=None, gpu_load=100):
+def serve(data_root, threads, capacity, address=None, gpu_executable=None, gpu_load=100):
     if not NODE.is_file() or not SPEC.is_file():
         raise RuntimeError("The app is missing the local node or its Main Net configuration.")
-    metal = metal_executable is not None
-    allowed = GPU_LOAD_LEVELS if metal else range(1, capacity + 1)
-    selection = gpu_load if metal else threads
-    buffer, selection = read_commands(b"", selection, allowed)
+    use_gpu = gpu_executable is not None
+    allowed = GPU_LOAD_LEVELS if use_gpu else range(1, capacity + 1)
+    selection = gpu_load if use_gpu else threads
+    read_chunk = windows_process.stdin_reader() if WINDOWS else read_control_chunk
+    buffer, selection = read_commands(read_chunk, b"", selection, allowed)
     if buffer is None:
         return
     key = payout_key(address)
@@ -278,9 +315,9 @@ def serve(data_root, threads, capacity, address=None, metal_executable=None, gpu
     temporary = runtime / f"{session}.tmp"
     emit("connecting", log=log.name)
     ensure_node_key(data_root)
-    with run_node(data_root, port, log, key, gate, threads=0 if metal else capacity) as process:
+    with run_node(data_root, port, log, key, gate, threads=0 if use_gpu else capacity) as process:
         try:
-            with run_metal(metal_executable, port, gate, log) as gpu, log.open(
+            with run_gpu(gpu_executable, port, gate, log) as gpu, log.open(
                 "r", encoding="utf-8", errors="replace"
             ) as mining_log:
                 last_state = None
@@ -292,13 +329,13 @@ def serve(data_root, threads, capacity, address=None, metal_executable=None, gpu
                 hashes_per_second = None
                 sample_time = 0
                 while buffer is not None:
-                    buffer, selection = read_commands(buffer, selection, allowed)
+                    buffer, selection = read_commands(read_chunk, buffer, selection, allowed)
                     if buffer is None:
                         break
                     if process.poll() is not None:
                         raise RuntimeError(f"The local node exited with code {process.returncode}.")
                     if gpu is not None and gpu.poll() is not None:
-                        raise RuntimeError(f"The Metal miner exited with code {gpu.returncode}.")
+                        raise RuntimeError(f"The {GPU_BACKEND} miner exited with code {gpu.returncode}.")
                     state = "connecting"
                     height = None
                     try:
@@ -341,8 +378,8 @@ def serve(data_root, threads, capacity, address=None, metal_executable=None, gpu
                     for line in mining_log:
                         if "Successfully mined block on top of:" in line:
                             blocks += 1
-                        if metal:
-                            match = METAL_HASHRATE_SAMPLE.fullmatch(line.rstrip())
+                        if use_gpu:
+                            match = GPU_HASHRATE_SAMPLE.fullmatch(line.rstrip())
                             sample_matches_active = match and int(match[1] or 100) == active
                         else:
                             match = HASHRATE_SAMPLE.fullmatch(line.rstrip())
@@ -354,8 +391,8 @@ def serve(data_root, threads, capacity, address=None, metal_executable=None, gpu
                         hashes_per_second = None
                     current = (state, height if state == "syncing" else None, active, blocks, hashes_per_second)
                     if current != last_state:
-                        emit(state, height=current[1], threads=None if metal else active or None,
-                             gpuLoad=active if metal and active else None, blocks=blocks,
+                        emit(state, height=current[1], threads=None if use_gpu else active or None,
+                             gpuLoad=active if use_gpu and active else None, blocks=blocks,
                              hashesPerSecond=hashes_per_second)
                         last_state = current
         finally:
@@ -378,13 +415,13 @@ def main():
         payout_key(arguments[1])
         emit("wallet", address=arguments[1])
         return
-    metal_executable = None
+    gpu_executable = None
     gpu_load = 100
-    if len(arguments) in (4, 5) and arguments[2] == "--metal":
-        metal_executable = Path(arguments[3])
-        if (not metal_executable.is_absolute() or not metal_executable.is_file()
-                or not os.access(metal_executable, os.X_OK)):
-            raise RuntimeError("The app could not start its Metal miner executable.")
+    if len(arguments) in (4, 5) and arguments[2] == GPU_OPTION:
+        gpu_executable = Path(arguments[3])
+        if (not gpu_executable.is_absolute() or not gpu_executable.is_file()
+                or not os.access(gpu_executable, os.X_OK)):
+            raise RuntimeError(f"The app could not start its {GPU_BACKEND} miner executable.")
         if len(arguments) == 5:
             try:
                 gpu_load = int(arguments[4])
@@ -404,14 +441,19 @@ def main():
     if not 1 <= threads <= capacity:
         raise RuntimeError(f"Choose between 1 and {capacity} CPU threads.")
     lock_path = data_root / "miner.lock"
-    with lock_path.open("a") as lock:
+    with lock_path.open("a+b") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if WINDOWS:
+                windows_process.lock_session(lock)
+            else:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
             if error.errno in (errno.EACCES, errno.EAGAIN):
                 raise RuntimeError("A mining session is already running.") from None
             raise
-        serve(data_root, threads, capacity, address, metal_executable, gpu_load)
+        if WINDOWS:
+            windows_process.keep_children_in_job()
+        serve(data_root, threads, capacity, address, gpu_executable, gpu_load)
 
 
 if __name__ == "__main__":
