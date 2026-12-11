@@ -1,5 +1,5 @@
 diff --git a/mining/cuda-sha256.cu b/mining/cuda-sha256.cu
-index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f27306500256410dd65 100644
+index b9bbad8..77aa8e0 100644
 --- a/mining/cuda-sha256.cu
 +++ b/mining/cuda-sha256.cu
 @@ -1,5 +1,23 @@
@@ -26,7 +26,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
  
  #include <algorithm>
  #include <array>
-@@ -9,17 +27,35 @@
+@@ -9,17 +27,43 @@
  #include <cstdlib>
  #include <cstring>
  #include <iomanip>
@@ -52,6 +52,14 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
 +constexpr socket_t invalid_socket = -1;
 +#endif
 +
++void closeSocket(socket_t handle) {
++#ifdef _WIN32
++    closesocket(handle);
++#else
++    close(handle);
++#endif
++}
++
 +#ifdef _WIN32
 +struct WinsockGuard {
 +    WinsockGuard() {
@@ -65,7 +73,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
  __device__ __constant__ uint32_t SHA256_K[64] = {
      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-@@ -144,10 +180,49 @@ std::array<uint8_t, 32> referenceHash(const std::vector<uint8_t>& preHash, uint6
+@@ -144,10 +188,49 @@ std::array<uint8_t, 32> referenceHash(const std::vector<uint8_t>& preHash, uint6
      std::copy(preHash.begin(), preHash.end(), payload);
      for (int index = 0; index < 8; ++index) payload[32 + index] = static_cast<uint8_t>(nonce >> (index * 8));
      std::array<uint8_t, 32> digest{};
@@ -115,7 +123,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
  std::string sealHex(uint64_t nonce) {
      std::ostringstream output;
      output << "0x" << std::hex << std::setfill('0');
-@@ -186,29 +261,52 @@ std::string httpPost(const std::string& url, const std::string& body) {
+@@ -186,29 +269,44 @@ std::string httpPost(const std::string& url, const std::string& body) {
      hints.ai_socktype = SOCK_STREAM;
      addrinfo* addresses = nullptr;
      const int status = getaddrinfo(endpoint.host.c_str(), endpoint.port.c_str(), &hints, &addresses);
@@ -142,12 +150,9 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
          setsockopt(socketFd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
 +#endif
          if (connect(socketFd, address->ai_addr, address->ai_addrlen) == 0) break;
-+#ifdef _WIN32
-+        closesocket(socketFd);
-+#else
-         close(socketFd);
+-        close(socketFd);
 -        socketFd = -1;
-+#endif
++        closeSocket(socketFd);
 +        socketFd = invalid_socket;
      }
      freeaddrinfo(addresses);
@@ -166,42 +171,36 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
 +        const socket_size_t count = send(socketFd, wire.data() + sent, wire.size() - sent, MSG_NOSIGNAL);
 +#endif
          if (count <= 0) {
-+#ifdef _WIN32
-+            closesocket(socketFd);
-+#else
-             close(socketFd);
-+#endif
+-            close(socketFd);
++            closeSocket(socketFd);
              throw std::runtime_error("RPC write failed");
          }
          sent += static_cast<size_t>(count);
-@@ -216,9 +314,13 @@ std::string httpPost(const std::string& url, const std::string& body) {
+@@ -216,19 +314,19 @@ std::string httpPost(const std::string& url, const std::string& body) {
      std::string response;
      char buffer[8192];
      while (true) {
 -        const ssize_t count = recv(socketFd, buffer, sizeof(buffer), 0);
 +        const socket_size_t count = recv(socketFd, buffer, sizeof(buffer), 0);
          if (count < 0) {
-+#ifdef _WIN32
-+            closesocket(socketFd);
-+#else
-             close(socketFd);
-+#endif
+-            close(socketFd);
++            closeSocket(socketFd);
              throw std::runtime_error("RPC read failed");
          }
          if (count == 0) break;
-@@ -228,7 +330,11 @@ std::string httpPost(const std::string& url, const std::string& body) {
+         if (static_cast<size_t>(count) > maxResponseSize - response.size()) {
+-            close(socketFd);
++            closeSocket(socketFd);
+             throw std::runtime_error("RPC response exceeds 65536 bytes");
          }
          response.append(buffer, static_cast<size_t>(count));
      }
-+#ifdef _WIN32
-+    closesocket(socketFd);
-+#else
-     close(socketFd);
-+#endif
+-    close(socketFd);
++    closeSocket(socketFd);
      const size_t statusEnd = response.find("\r\n");
      if (statusEnd == std::string::npos || response.substr(0, statusEnd).find(" 200 ") == std::string::npos) {
          throw std::runtime_error("RPC returned a non-200 response: " + response.substr(0, statusEnd));
-@@ -270,19 +376,61 @@ bool hostMeetsTarget(const std::array<uint8_t, 32>& digest, const std::vector<ui
+@@ -270,19 +368,61 @@ bool hostMeetsTarget(const std::array<uint8_t, 32>& digest, const std::vector<ui
      return true;
  }
  
@@ -266,7 +265,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
          try {
              const std::string work = rpcPost(url, "mfc_powWork", "[]");
              if (work.find("\"result\":null") != std::string::npos) {
-@@ -301,12 +449,15 @@ void mineOnline(const std::string& url, uint32_t* devicePreHash, uint32_t* devic
+@@ -301,12 +441,15 @@ void mineOnline(const std::string& url, uint32_t* devicePreHash, uint32_t* devic
              mineKernel<<<blocks, threads>>>(devicePreHash, deviceTarget, base, iterations, deviceResult);
              check(cudaGetLastError(), "online mineKernel launch");
              check(cudaDeviceSynchronize(), "online mineKernel synchronization");
@@ -283,7 +282,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
                  const auto digest = referenceHash(preHashBytes, found);
                  if (!hostMeetsTarget(digest, target)) throw std::runtime_error("GPU returned an invalid online seal");
                  const std::string seal = sealHex(found);
-@@ -315,19 +466,28 @@ void mineOnline(const std::string& url, uint32_t* devicePreHash, uint32_t* devic
+@@ -315,19 +458,28 @@ void mineOnline(const std::string& url, uint32_t* devicePreHash, uint32_t* devic
                            << bestHash << " · " << seal << "\n";
              }
              const auto now = std::chrono::steady_clock::now();
@@ -301,7 +300,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
 +                windowStarted = now;
 +            }
 +            if (load < 100) {
-+                const auto pause = std::chrono.duration<double>(
++                const auto pause = std::chrono::duration<double>(
 +                    kernelSeconds * (100.0 - load) / load);
 +                std::this_thread::sleep_for(pause);
              }
@@ -319,7 +318,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
  }
  
  uint64_t positiveInteger(const char* value, const char* option) {
-@@ -355,6 +515,9 @@ uint64_t randomNonce() {
+@@ -355,6 +507,9 @@ uint64_t randomNonce() {
  
  int main(int argc, char** argv) {
      try {
@@ -329,7 +328,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
          uint64_t seconds = 30;
          uint32_t blocks = 2048;
          uint32_t threads = 256;
-@@ -362,7 +525,9 @@ int main(int argc, char** argv) {
+@@ -362,7 +517,9 @@ int main(int argc, char** argv) {
          std::string preHashHex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
          std::string targetHex;
          std::string rpcUrl;
@@ -339,7 +338,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
          bool secondsSet = false;
          int deviceIndex = 0;
          uint64_t startNonce = 0;
-@@ -371,8 +536,10 @@ int main(int argc, char** argv) {
+@@ -371,8 +528,10 @@ int main(int argc, char** argv) {
              const std::string option = argv[index];
              if (option == "--help") {
                  std::cout << "Usage: mfcoin-cuda-miner [--rpc HTTP_URL] [--seconds N] [--blocks N] [--threads N] [--iterations N]"
@@ -351,7 +350,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
                               "  --nonce-offset N  first nonce to scan (default: random 64-bit value)\n";
                  return 0;
              }
-@@ -380,6 +547,10 @@ int main(int argc, char** argv) {
+@@ -380,6 +539,10 @@ int main(int argc, char** argv) {
                  validateOnly = true;
                  continue;
              }
@@ -362,7 +361,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
              if (index + 1 >= argc) throw std::runtime_error("Missing value for " + option);
              const char* value = argv[++index];
              if (option == "--seconds") { seconds = positiveInteger(value, "--seconds"); secondsSet = true; }
-@@ -389,6 +560,7 @@ int main(int argc, char** argv) {
+@@ -389,6 +552,7 @@ int main(int argc, char** argv) {
              else if (option == "--pre-hash") preHashHex = value;
              else if (option == "--target") targetHex = value;
              else if (option == "--rpc") rpcUrl = value;
@@ -370,7 +369,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
              else if (option == "--device") {
                  const uint64_t parsed = unsignedInteger(value, "--device");
                  if (parsed > 1024) throw std::runtime_error("--device is out of range");
-@@ -398,6 +570,10 @@ int main(int argc, char** argv) {
+@@ -398,6 +562,10 @@ int main(int argc, char** argv) {
              else throw std::runtime_error("Unknown option: " + option);
          }
          if (threads > 1024) throw std::runtime_error("--threads cannot exceed 1024");
@@ -381,7 +380,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
          int deviceCount = 0;
          check(cudaGetDeviceCount(&deviceCount), "cudaGetDeviceCount");
          if (deviceIndex >= deviceCount) {
-@@ -442,7 +618,7 @@ int main(int argc, char** argv) {
+@@ -442,7 +610,7 @@ int main(int argc, char** argv) {
          }
          cudaFree(deviceNonces);
          cudaFree(deviceDigests);
@@ -390,7 +389,7 @@ index b9bbad86ceffa56965d5241fc22574ee7d8a4be5..10f366effdb35379a9679f2730650025
          if (validateOnly) return 0;
  
          cudaDeviceProp properties{};
-@@ -455,7 +631,7 @@ int main(int argc, char** argv) {
+@@ -455,7 +623,7 @@ int main(int argc, char** argv) {
          std::cout << "mode: " << (!rpcUrl.empty() ? "online" : targetHex.empty() ? "benchmark" : "seal search") << " · blocks " << blocks
                    << " · threads " << threads << " · iterations " << iterations << "\n";
          if (!rpcUrl.empty()) {
