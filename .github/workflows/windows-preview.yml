@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: windows-preview-${{ github.ref }}
@@ -15,12 +14,24 @@ concurrency:
 
 jobs:
   build:
+    name: Build (${{ matrix.build }})
     if: github.ref == 'refs/heads/windows'
     runs-on: windows-2022
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: reference
+            checkout: windows-a
+            cargo-home: mfc-cargo-a
+          - build: rebuild
+            checkout: windows b
+            cargo-home: mfc cargo b
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          path: ${{ matrix.checkout }}
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
@@ -33,27 +44,82 @@ jobs:
       - name: Install Rust
         shell: pwsh
         run: rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal
-      - name: Download reusable native preview inputs
-        continue-on-error: true
+      - name: Build and verify a clean Windows x64 package
+        working-directory: ${{ matrix.checkout }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          New-Item -ItemType Directory -Force .build\reuse | Out-Null
-          gh run download 48754264418 --repo $env:GITHUB_REPOSITORY --name MFC-Miner-Windows-x64 --dir .build\reuse
-      - name: Build and verify Windows x64 package
-        shell: pwsh
+          MFC_CARGO_DIRECTORY: ${{ matrix.cargo-home }}
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vs) { throw 'Visual Studio 2022 C++ tools were not found.' }
           Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
           Enter-VsDevShell -VsInstallPath $vs -DevCmdArguments '-arch=x64 -host_arch=x64' -SkipAutomaticLocation
-          .\Scripts\build-windows.ps1 -ReuseDirectory .build\reuse
+          if ($env:VCToolsVersion -ne '14.44.35207' -or $env:WindowsSDKVersion.TrimEnd([char]92) -ne '10.0.26100.0') {
+            throw 'The available MSVC toolset or Windows SDK differs from the pinned build environment.'
+          }
+          $env:CARGO_HOME = Join-Path $env:RUNNER_TEMP $env:MFC_CARGO_DIRECTORY
+          if ((Test-Path -LiteralPath .build) -or (Test-Path -LiteralPath $env:CARGO_HOME)) {
+            throw 'The build requires empty build and Cargo directories.'
+          }
+          .\Scripts\build-windows.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.build == 'reference'
         with:
           name: MFC-Miner-Windows-x64
-          path: dist/MFC-Miner-*-windows-x64*
+          path: ${{ matrix.checkout }}/dist/MFC-Miner-*-windows-x64*
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.build == 'rebuild'
+        with:
+          name: Windows-node-rebuild
+          path: |
+            ${{ matrix.checkout }}/dist/*-windows-x64-mfc-node.exe
+            ${{ matrix.checkout }}/dist/*-windows-x64-build.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  compare:
+    name: Compare unsigned Windows nodes
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: MFC-Miner-Windows-x64
+          path: reference
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Windows-node-rebuild
+          path: rebuild
+      - name: Verify identical node hashes and bytes
+        shell: bash
+        run: |
+          shopt -s nullglob
+          reference=(reference/*-windows-x64-mfc-node.exe)
+          rebuild=(rebuild/*-windows-x64-mfc-node.exe)
+          if (( ${#reference[@]} != 1 || ${#rebuild[@]} != 1 )); then
+            echo 'Expected exactly one unsigned mfc-node.exe from each build.' >&2
+            exit 1
+          fi
+          reference_sha=$(sha256sum -- "${reference[0]}" | cut -d ' ' -f1)
+          rebuild_sha=$(sha256sum -- "${rebuild[0]}" | cut -d ' ' -f1)
+          if [[ "$reference_sha" == "$rebuild_sha" ]] && cmp -s -- "${reference[0]}" "${rebuild[0]}"; then
+            match=yes
+          else
+            match=no
+          fi
+          printf 'Reference SHA-256: %s\nRebuild SHA-256:   %s\nIdentical bytes:   %s\n' \
+            "$reference_sha" "$rebuild_sha" "$match" |
+            tee mfc-node-reproducibility.txt "$GITHUB_STEP_SUMMARY"
+          [[ "$match" == yes ]]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: Windows-node-reproducibility
+          path: mfc-node-reproducibility.txt
+          if-no-files-found: warn
+          retention-days: 14

@@ -23,7 +23,7 @@ Settings, the public payout address, the node database and logs are stored under
 Use x64 Developer PowerShell for Visual Studio 2022 with these tools installed:
 
 - PowerShell 7.4 or newer and Git for Windows.
-- Visual Studio 2022 with Desktop development with C++ and a Windows SDK.
+- Visual Studio 2022 with Desktop development with C++. The CI build uses MSVC toolset 14.44.35207 and Windows SDK 10.0.26100.0.
 - x64 LLVM with `libclang.dll` in its `bin` directory. Set `LIBCLANG_PATH` when LLVM is installed outside `C:\Program Files\LLVM`.
 - .NET SDK 10.0.403.
 - NVIDIA CUDA Toolkit 13.2.1, with `nvcc` on `PATH`.
@@ -38,7 +38,11 @@ Use `-VerifyCuda` to also run the GPU device test during the build. The Windows 
 
 ## Check the build
 
-The ZIP, detached unsigned node, component checksums, build record and download checksums are written to `dist\`. The build record includes the Windows SDK, MSVC, Rust, CUDA and Python inputs. The node build uses the pinned MFCoin revision and Cargo lockfile, canonical source mappings and the MSVC reproducibility flag. Confirm the node checksum by repeating the build in a clean Windows checkout with the same tool versions.
+The ZIP, detached unsigned node, component checksums, build record and download checksums are written to `dist\`. The build record includes the Windows SDK, MSVC, Rust, CUDA and Python inputs. For a local rebuild, use the tool versions recorded in the artifact. Use a fresh checkout and leave `CARGO_HOME` unset to use a build-local Cargo directory, or set it to an empty directory.
+
+The node build remaps Rust source paths and applies MSVC's `/d1trimfile` to native dependencies. MSVC includes the source path in identifiers for unnamed C++ namespaces, including those in RocksDB. Trimming the path before compilation keeps these names independent of the checkout and Cargo locations. [MSVC unnamed namespace example](https://stackoverflow.com/a/75626281)
+
+The Windows preview workflow builds the node on two fresh runners with separate checkout and Cargo paths. It compares the SHA-256 and exact bytes of the two unsigned `mfc-node.exe` files and saves the result in the `Windows-node-reproducibility` artifact. [Windows preview builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
 
 ```powershell
 Get-FileHash .\dist\MFC-Miner-1.10.1-preview-windows-x64.zip -Algorithm SHA256

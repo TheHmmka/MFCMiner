@@ -3,8 +3,7 @@
 param(
     [ValidateRange(1, 32)]
     [int]$Jobs = 4,
-    [switch]$VerifyCuda,
-    [string]$ReuseDirectory
+    [switch]$VerifyCuda
 )
 
 $ErrorActionPreference = 'Stop'
@@ -90,155 +89,125 @@ $cudaExe = Join-Path $helpers 'MFCCudaMiner.exe'
 $nodePatch = Join-Path $repo 'ThirdParty\mfcoin-2.patch'
 $cudaPatch = Join-Path $repo 'ThirdParty\mfcoin-cuda-windows.patch'
 
-$reuse = $false
-if ($ReuseDirectory) {
-    $previous = 'MFC-Miner-1.10.0-preview-windows-x64'
-    $previousZip = Join-Path $ReuseDirectory "$previous.zip"
-    $previousReport = Join-Path $ReuseDirectory "$previous-build.txt"
-    $previousZipSha = 'd7ed1a4d5f055e9a3179c6bd19346c882c6cb4670dbc972946c488cefca5f846'
-    $previousReportSha = 'a2629a54a528084c8e9b44d94c3924d3bb11d92bad65218a32badd9c91afc09d'
-    if ((Test-Path -LiteralPath $previousZip -PathType Leaf) -and
-        (Test-Path -LiteralPath $previousReport -PathType Leaf) -and
-        (Get-Digest $previousZip) -eq $previousZipSha -and
-        (Get-Digest $previousReport) -eq $previousReportSha) {
-        $inputs = @(
-            "Target: $target"
-            "MFCoin node commit: $nodeRevision"
-            "CUDA source commit: $cudaRevision"
-            "$(Get-Digest $nodePatch)  ThirdParty/mfcoin-2.patch"
-            "$cudaSha  mining/cuda-sha256.cu (upstream)"
-            "$(Get-Digest $cudaPatch)  ThirdParty/mfcoin-cuda-windows.patch"
-            "$pythonSha  $pythonName"
-            "$protocSha  protoc-32.0-win64.zip"
-        )
-        $record = Get-Content -LiteralPath $previousReport
-        $reuse = @($inputs | Where-Object { $_ -cnotin $record }).Count -eq 0
-    }
-    if (-not $reuse) { Write-Host 'The verified reusable preview is unavailable or uses different inputs. Building native inputs.' }
+$git = Find-Tool 'git.exe' 'Install Git for Windows.'
+$cargo = Find-Tool 'cargo.exe' 'Install Rustup and the pinned x64 MSVC toolchain.'
+$rustc = Find-Tool 'rustc.exe' 'Install Rustup and the pinned x64 MSVC toolchain.'
+$compiler = Find-Tool 'cl.exe' 'Use x64 Developer PowerShell for Visual Studio 2022 with Desktop development with C++.'
+$linker = Find-Tool 'link.exe' 'Use x64 Developer PowerShell for Visual Studio 2022.'
+$nvcc = Find-Tool 'nvcc.exe' 'Install the CUDA Toolkit and add its bin directory to PATH.'
+$tar = Find-Tool 'tar.exe' 'Use the tar tool included in Windows.'
+if (-not $env:VCToolsVersion -or -not $env:WindowsSDKVersion) {
+    throw 'Visual C++ and Windows SDK variables are missing. Use x64 Developer PowerShell for Visual Studio 2022.'
+}
+if (-not $env:LIBCLANG_PATH) {
+    $env:LIBCLANG_PATH = Join-Path $env:ProgramFiles 'LLVM\bin'
+}
+$libclang = Join-Path $env:LIBCLANG_PATH 'libclang.dll'
+if (-not (Test-Path -LiteralPath $libclang -PathType Leaf)) {
+    throw 'Install x64 LLVM and set LIBCLANG_PATH to the directory containing libclang.dll.'
 }
 
-if ($reuse) {
-    $unpacked = Join-Path $work 'previous-preview'
-    Expand-Archive -LiteralPath $previousZip -DestinationPath $unpacked
-    Move-Item -LiteralPath (Join-Path $unpacked 'Python') -Destination (Join-Path $stage 'Python')
-    Copy-Item -LiteralPath (Join-Path $unpacked 'Helpers\mfc-node.exe') -Destination $node
-    Copy-Item -LiteralPath (Join-Path $unpacked 'Helpers\MFCCudaMiner.exe') -Destination $cudaExe
-    $nativeRecord = @(
-        "Native binaries and Python reused from $previous"
-        "Reused preview ZIP SHA-256: $previousZipSha"
-        "Reused build record SHA-256: $previousReportSha"
-        ''
-        $record
-    )
-    Write-Host 'Verified and reused the Windows node, CUDA helper and Python from 1.10.0-preview.'
-} else {
-    $git = Find-Tool 'git.exe' 'Install Git for Windows.'
-    $cargo = Find-Tool 'cargo.exe' 'Install Rustup and the pinned x64 MSVC toolchain.'
-    $rustc = Find-Tool 'rustc.exe' 'Install Rustup and the pinned x64 MSVC toolchain.'
-    $compiler = Find-Tool 'cl.exe' 'Use x64 Developer PowerShell for Visual Studio 2022 with Desktop development with C++.'
-    $linker = Find-Tool 'link.exe' 'Use x64 Developer PowerShell for Visual Studio 2022.'
-    $nvcc = Find-Tool 'nvcc.exe' 'Install the CUDA Toolkit and add its bin directory to PATH.'
-    $tar = Find-Tool 'tar.exe' 'Use the tar tool included in Windows.'
-    if (-not $env:VCToolsVersion -or -not $env:WindowsSDKVersion) {
-        throw 'Visual C++ and Windows SDK variables are missing. Use x64 Developer PowerShell for Visual Studio 2022.'
-    }
-    if (-not $env:LIBCLANG_PATH) {
-        $env:LIBCLANG_PATH = Join-Path $env:ProgramFiles 'LLVM\bin'
-    }
-    $libclang = Join-Path $env:LIBCLANG_PATH 'libclang.dll'
-    if (-not (Test-Path -LiteralPath $libclang -PathType Leaf)) {
-        throw 'Install x64 LLVM and set LIBCLANG_PATH to the directory containing libclang.dll.'
-    }
+$pythonArchive = Join-Path $cache $pythonName
+Get-VerifiedDownload $pythonUrl $pythonArchive $pythonSha
+$pythonExtraction = Join-Path $work 'python-extraction'
+New-Item -ItemType Directory -Path $pythonExtraction | Out-Null
+& $tar -xzf $pythonArchive -C $pythonExtraction
+Move-Item -LiteralPath (Join-Path $pythonExtraction 'python') -Destination (Join-Path $stage 'Python')
 
-    $pythonArchive = Join-Path $cache $pythonName
-    Get-VerifiedDownload $pythonUrl $pythonArchive $pythonSha
-    $pythonExtraction = Join-Path $work 'python-extraction'
-    New-Item -ItemType Directory -Path $pythonExtraction | Out-Null
-    & $tar -xzf $pythonArchive -C $pythonExtraction
-    Move-Item -LiteralPath (Join-Path $pythonExtraction 'python') -Destination (Join-Path $stage 'Python')
+$protocArchive = Join-Path $cache 'protoc-32.0-win64.zip'
+Get-VerifiedDownload $protocUrl $protocArchive $protocSha
+Expand-Archive -LiteralPath $protocArchive -DestinationPath (Join-Path $work 'protobuf')
+$env:PROTOC = Join-Path $work 'protobuf\bin\protoc.exe'
 
-    $protocArchive = Join-Path $cache 'protoc-32.0-win64.zip'
-    Get-VerifiedDownload $protocUrl $protocArchive $protocSha
-    Expand-Archive -LiteralPath $protocArchive -DestinationPath (Join-Path $work 'protobuf')
-    $env:PROTOC = Join-Path $work 'protobuf\bin\protoc.exe'
+$cudaRoot = Join-Path $work 'cuda-source'
+$cudaSource = Join-Path $cudaRoot 'mining\cuda-sha256.cu'
+& $git init --quiet $cudaRoot
+& $git -C $cudaRoot config core.autocrlf false
+New-Item -ItemType Directory -Path (Split-Path -Parent $cudaSource) | Out-Null
+$cudaUrl = "https://raw.githubusercontent.com/PavelMuntyan/mfcoin-2/$cudaRevision/mining/cuda-sha256.cu"
+Get-VerifiedDownload $cudaUrl $cudaSource $cudaSha
+& $git -C $cudaRoot apply --check $cudaPatch
+& $git -C $cudaRoot apply $cudaPatch
+$cudaArguments = @(
+    '-O3', '-std=c++14', '--cudart=static',
+    '-gencode', 'arch=compute_89,code=sm_89',
+    '-gencode', 'arch=compute_89,code=compute_89',
+    '-Xcompiler', '/MT,/Brepro,/utf-8',
+    '-Xlinker', '/Brepro',
+    $cudaSource, '-o', $cudaExe, 'ws2_32.lib', 'bcrypt.lib'
+)
+& $nvcc @cudaArguments
 
-    $cudaRoot = Join-Path $work 'cuda-source'
-    $cudaSource = Join-Path $cudaRoot 'mining\cuda-sha256.cu'
-    & $git init --quiet $cudaRoot
-    & $git -C $cudaRoot config core.autocrlf false
-    New-Item -ItemType Directory -Path (Split-Path -Parent $cudaSource) | Out-Null
-    $cudaUrl = "https://raw.githubusercontent.com/PavelMuntyan/mfcoin-2/$cudaRevision/mining/cuda-sha256.cu"
-    Get-VerifiedDownload $cudaUrl $cudaSource $cudaSha
-    & $git -C $cudaRoot apply --check $cudaPatch
-    & $git -C $cudaRoot apply $cudaPatch
-    $cudaArguments = @(
-        '-O3', '-std=c++14', '--cudart=static',
-        '-gencode', 'arch=compute_89,code=sm_89',
-        '-gencode', 'arch=compute_89,code=compute_89',
-        '-Xcompiler', '/MT,/Brepro,/utf-8',
-        '-Xlinker', '/Brepro',
-        $cudaSource, '-o', $cudaExe, 'ws2_32.lib', 'bcrypt.lib'
-    )
-    & $nvcc @cudaArguments
-
-    $nodeSource = Join-Path $work 'node-source'
-    & $git init --quiet $nodeSource
-    & $git -C $nodeSource config core.autocrlf false
-    & $git -C $nodeSource fetch --no-tags --depth=1 $upstream $nodeRevision
-    & $git -C $nodeSource -c advice.detachedHead=false checkout --quiet --detach FETCH_HEAD
-    if ((& $git -C $nodeSource rev-parse HEAD).Trim() -ne $nodeRevision) {
-        throw 'Unexpected node source revision.'
-    }
-    & $git -C $nodeSource apply --check $nodePatch
-    & $git -C $nodeSource apply $nodePatch
-
-    $cargoDirectory = if ($env:CARGO_HOME) { [IO.Path]::GetFullPath($env:CARGO_HOME) } else { Join-Path $build 'cargo-home' }
-    New-Item -ItemType Directory -Force -Path $cargoDirectory | Out-Null
-    $env:CARGO_HOME = (Resolve-Path -LiteralPath $cargoDirectory).Path
-    $env:CARGO_TARGET_DIR = Join-Path $build 'node-target'
-    $env:CARGO_INCREMENTAL = '0'
-    $env:SKIP_WASM_BUILD = '1'
-    $env:SOURCE_DATE_EPOCH = (& $git -C $nodeSource show -s --format=%ct HEAD).Trim()
-    $env:CARGO_ENCODED_RUSTFLAGS = @(
-        '-Cdebuginfo=0'
-        '-Clink-arg=/Brepro'
-        '-Ctarget-feature=+crt-static'
-        "--remap-path-prefix=$build=/build/mfcminer"
-        "--remap-path-prefix=$nodeSource=/mfcoin-2"
-        "--remap-path-prefix=$env:CARGO_HOME=/cargo"
-    ) -join [char]31
-
-    Push-Location -LiteralPath $nodeSource
-    try {
-        & $cargo "+$rust" build --locked --release --jobs $Jobs --target $target --package solochain-template-node
-    } finally {
-        Pop-Location
-    }
-    Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR "$target\release\solochain-template-node.exe") -Destination $node
-
-    $nativeRecord = @(
-        "Windows SDK: $($env:WindowsSDKVersion.TrimEnd([char]92))"
-        "MSVC toolset: $env:VCToolsVersion"
-        "cl.exe: $((Get-Item -LiteralPath $compiler).VersionInfo.FileVersion)"
-        "link.exe: $((Get-Item -LiteralPath $linker).VersionInfo.FileVersion)"
-        "libclang: $((Get-Item -LiteralPath $libclang).VersionInfo.FileVersion)"
-        (& $rustc "+$rust" --version --verbose)
-        (& $cargo "+$rust" --version)
-        (& $nvcc --version)
-        (& $env:PROTOC --version)
-        "MFCoin node commit: $nodeRevision"
-        "CUDA source commit: $cudaRevision"
-        "SOURCE_DATE_EPOCH: $env:SOURCE_DATE_EPOCH"
-        ''
-        'SHA-256 of build inputs'
-        "$(Get-Digest (Join-Path $nodeSource 'Cargo.lock'))  Cargo.lock"
-        "$(Get-Digest $nodePatch)  ThirdParty/mfcoin-2.patch"
-        "$cudaSha  mining/cuda-sha256.cu (upstream)"
-        "$(Get-Digest $cudaPatch)  ThirdParty/mfcoin-cuda-windows.patch"
-        "$pythonSha  $pythonName"
-        "$protocSha  protoc-32.0-win64.zip"
-    )
+$nodeSource = Join-Path $work 'node-source'
+& $git init --quiet $nodeSource
+& $git -C $nodeSource config core.autocrlf false
+& $git -C $nodeSource fetch --no-tags --depth=1 $upstream $nodeRevision
+& $git -C $nodeSource -c advice.detachedHead=false checkout --quiet --detach FETCH_HEAD
+if ((& $git -C $nodeSource rev-parse HEAD).Trim() -ne $nodeRevision) {
+    throw 'Unexpected node source revision.'
 }
+& $git -C $nodeSource apply --check $nodePatch
+& $git -C $nodeSource apply $nodePatch
+
+$cargoDirectory = if ($env:CARGO_HOME) { [IO.Path]::GetFullPath($env:CARGO_HOME) } else { Join-Path $build 'cargo-home' }
+New-Item -ItemType Directory -Force -Path $cargoDirectory | Out-Null
+$env:CARGO_HOME = (Resolve-Path -LiteralPath $cargoDirectory).Path
+$env:CARGO_TARGET_DIR = Join-Path $build 'node-target'
+$env:CARGO_INCREMENTAL = '0'
+$env:SKIP_WASM_BUILD = '1'
+$env:SOURCE_DATE_EPOCH = (& $git -C $nodeSource show -s --format=%ct HEAD).Trim()
+$env:CARGO_ENCODED_RUSTFLAGS = @(
+    '-Cdebuginfo=0'
+    '-Clink-arg=/Brepro'
+    '-Ctarget-feature=+crt-static'
+    "--remap-path-prefix=$build=/build/mfcminer"
+    "--remap-path-prefix=$nodeSource=/mfcoin-2"
+    "--remap-path-prefix=$env:CARGO_HOME=/cargo"
+) -join [char]31
+
+# MSVC hashes the C++ source path into symbols for RocksDB's anonymous
+# namespaces. Trim native paths before compilation as well as Rust paths.
+$nativeFlags = @('/Brepro')
+foreach ($prefix in @($env:CARGO_HOME, $nodeSource, $env:CARGO_TARGET_DIR)) {
+    # cc-rs uses shell quoting for *FLAGS when CC_SHELL_ESCAPED_FLAGS is set.
+    $escapedPrefix = ($prefix.TrimEnd([char]92) + '\').Replace('\', '\\')
+    $nativeFlags += '"/d1trimfile:' + $escapedPrefix + '"'
+}
+$env:CC_SHELL_ESCAPED_FLAGS = '1'
+$env:CFLAGS_x86_64_pc_windows_msvc = $nativeFlags -join ' '
+$env:CXXFLAGS_x86_64_pc_windows_msvc = $env:CFLAGS_x86_64_pc_windows_msvc
+
+Push-Location -LiteralPath $nodeSource
+try {
+    & $cargo "+$rust" build --locked --release --jobs $Jobs --target $target --package solochain-template-node
+} finally {
+    Pop-Location
+}
+Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR "$target\release\solochain-template-node.exe") -Destination $node
+
+$nativeRecord = @(
+    "Windows SDK: $($env:WindowsSDKVersion.TrimEnd([char]92))"
+    "MSVC toolset: $env:VCToolsVersion"
+    "cl.exe: $((Get-Item -LiteralPath $compiler).VersionInfo.FileVersion)"
+    "link.exe: $((Get-Item -LiteralPath $linker).VersionInfo.FileVersion)"
+    "libclang: $((Get-Item -LiteralPath $libclang).VersionInfo.FileVersion)"
+    (& $rustc "+$rust" --version --verbose)
+    (& $cargo "+$rust" --version)
+    (& $nvcc --version)
+    (& $env:PROTOC --version)
+    "MFCoin node commit: $nodeRevision"
+    "CUDA source commit: $cudaRevision"
+    "SOURCE_DATE_EPOCH: $env:SOURCE_DATE_EPOCH"
+    'Native dependency flags: /Brepro and /d1trimfile for Cargo, node source and target paths'
+    ''
+    'SHA-256 of build inputs'
+    "$(Get-Digest (Join-Path $nodeSource 'Cargo.lock'))  Cargo.lock"
+    "$(Get-Digest $nodePatch)  ThirdParty/mfcoin-2.patch"
+    "$cudaSha  mining/cuda-sha256.cu (upstream)"
+    "$(Get-Digest $cudaPatch)  ThirdParty/mfcoin-cuda-windows.patch"
+    "$pythonSha  $pythonName"
+    "$protocSha  protoc-32.0-win64.zip"
+)
 
 & $node --version
 & $cudaExe --host-self-test
