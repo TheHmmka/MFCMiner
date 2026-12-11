@@ -8,9 +8,9 @@
 
 ## Скачать
 
-Текущий релиз — **v1.9.2** для Apple Silicon. Интерфейс приложения на английском.
+Текущий релиз для Apple Silicon — **v1.9.3**. Интерфейс приложения на английском.
 
-[Скачать MFC-Miner-1.9.2-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.2/MFC-Miner-1.9.2-macOS-arm64.dmg)
+[Скачать MFC-Miner-1.9.3-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.3/MFC-Miner-1.9.3-macOS-arm64.dmg)
 
 ## Требования
 
@@ -63,14 +63,18 @@ macOS может запросить подтверждение, поскольк
 
 ## Сборка из исходников
 
-Для сборки нужны Xcode или его Command Line Tools со Swift 6, Rustup и компилятор Protobuf `protoc`. На Mac с Apple Silicon выполните:
+Для сборки на Mac с Apple Silicon нужны Xcode со Swift 6, Rustup и компилятор Protobuf `protoc`. Выполните в каталоге репозитория.
 
 ```sh
 rustup toolchain install 1.93.0 --profile minimal
 ./Scripts/build-release.sh
 ```
 
-Скрипт собирает узел из указанного коммита, проверяет архив Python и сохраняет DMG и контрольную сумму в `dist/`. Используйте `cargo` из Rustup или укажите его путь в `MFC_CARGO`.
+Скрипт собирает узел из указанного коммита, проверяет архив Python и сохраняет DMG и контрольные суммы компонентов в `dist/`. Используйте `cargo` из Rustup или укажите его путь в `MFC_CARGO`. Для побайтовой проверки узла есть отдельное [руководство по воспроизводимой сборке](REPRODUCIBLE-BUILD.md).
+
+В релизе есть отдельный неподписанный узел для независимой сверки, отчёт с точными версиями инструментов и входными хешами, а также список контрольных сумм файлов приложения. `SHA256SUMS.txt` позволяет проверить скачанные файлы, включая DMG.
+
+Встроенный CPython от Astral сохраняет исходные байты и подписи из проверенного архива. Бинарники MFC Miner и пакет приложения используют ad hoc-подпись.
 
 MFC Miner подключается к MFCoin Main Net. Исходный код узла и описание протокола доступны в [репозитории MFCoin](https://github.com/PavelMuntyan/mfcoin-2).
 

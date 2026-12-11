@@ -1,11 +1,13 @@
-"""Verify the bundled deployment targets and sign packaged Mach-O code."""
+"""Validate, sign, and record the contents of the release bundle."""
 
+import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-import sys
+import tarfile
 import tempfile
 
 
@@ -58,6 +60,45 @@ def packaged_code(bundle):
                         yield path
 
 
+def sha256(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def verify_python_copy(root, archive):
+    """Compare packaged files directly with the verified Astral archive."""
+    actual = {p.relative_to(root) for p in root.rglob("*") if p.is_symlink() or not p.is_dir()}
+    expected = set()
+    with tarfile.open(archive, "r|gz") as source:
+        for member in source:
+            if member.isdir():
+                continue
+            relative = Path(member.name).relative_to("python")
+            expected.add(relative)
+            path = root / relative
+            if member.issym() and path.is_symlink() and os.readlink(path) == member.linkname:
+                continue
+            if member.isfile() and path.is_file() and not path.is_symlink():
+                with source.extractfile(member) as file:
+                    digest = hashlib.file_digest(file, "sha256").hexdigest()
+                if sha256(path) == digest:
+                    continue
+            raise ValueError(f"Bundled Python entry differs from the archive: {relative}")
+    if not expected or actual != expected:
+        raise ValueError("Bundled Python files and symlinks differ from the archive")
+
+
+def write_manifest(bundle, output):
+    with output.open("w", encoding="utf-8") as file:
+        file.write("# SHA-256 of regular files relative to MFC Miner.app\n")
+        for path in sorted(bundle.rglob("*")):
+            relative = path.relative_to(bundle)
+            if path.is_symlink():
+                file.write(f"# Symlink {relative} -> {os.readlink(path)}\n")
+            elif path.is_file():
+                file.write(f"{sha256(path)}  {relative}\n")
+
+
 def check_wallet(bundle):
     resources = bundle / "Contents" / "Resources"
     python = resources / "Python" / "bin" / "python3"
@@ -75,15 +116,26 @@ def check_wallet(bundle):
 
 
 def main():
-    bundle = Path(sys.argv[1]).resolve(strict=True)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("bundle", type=Path)
+    parser.add_argument("--python-archive", type=Path, required=True)
+    parser.add_argument("--manifest-output", type=Path, required=True)
+    args = parser.parse_args()
+    bundle = args.bundle.resolve(strict=True)
     files = sorted(packaged_code(bundle))
+    python_root = bundle / "Contents" / "Resources" / "Python"
+    node = bundle / "Contents" / "Helpers" / "mfc-node"
     for path in files:
         inspect_macho(path)
-    signature = ["/usr/bin/codesign", "--force", "--sign", "-"]
+    signature = ["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none"]
     for path in files:
+        if path == node or path.is_relative_to(python_root):
+            continue
         subprocess.run([*signature, str(path)], capture_output=True, check=True)
     subprocess.run([*signature, str(bundle)], check=True)
     check_wallet(bundle)
+    verify_python_copy(python_root, args.python_archive)
+    write_manifest(bundle, args.manifest_output)
     print(f"Checked {len(files)} arm64 binaries and libraries for macOS 11.0")
 
 

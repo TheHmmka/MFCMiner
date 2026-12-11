@@ -8,9 +8,9 @@ Community MFCoin Main Net miner for the macOS menu bar. One download includes th
 
 ## Download
 
-The current release is **v1.9.2** for Apple Silicon.
+The current release is **v1.9.3** for Apple Silicon.
 
-[Download MFC-Miner-1.9.2-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.2/MFC-Miner-1.9.2-macOS-arm64.dmg)
+[Download MFC-Miner-1.9.3-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.3/MFC-Miner-1.9.3-macOS-arm64.dmg)
 
 ## Requirements
 
@@ -63,14 +63,18 @@ Mining rewards are determined by the live network. Hashrate and mining time do n
 
 ## Build from source
 
-Install Xcode or its Command Line Tools with Swift 6, Rustup, and Protobuf's `protoc`. On an Apple Silicon Mac, run:
+Install Xcode with Swift 6, Rustup, and Protobuf's `protoc` on an Apple Silicon Mac. Run the following in the repository.
 
 ```sh
 rustup toolchain install 1.93.0 --profile minimal
 ./Scripts/build-release.sh
 ```
 
-The script builds the pinned node, verifies the bundled Python archive and writes the DMG and checksum to `dist/`. Use the Rustup version of `cargo` or set `MFC_CARGO` to that executable.
+The script builds the pinned node, verifies the bundled Python archive and writes the DMG and component checksums to `dist/`. Use the Rustup version of `cargo` or set `MFC_CARGO` to that executable. See the [reproducible build guide](docs/REPRODUCIBLE-BUILD.md) when you need to compare the bundled node byte for byte.
+
+The release includes the unsigned node for independent comparison, a build record with exact toolchain versions and input digests, and a checksum manifest for the installed app. `SHA256SUMS.txt` verifies the downloads, including the DMG.
+
+The bundled Astral CPython runtime retains the bytes and signatures from its verified archive. The MFC Miner executables and app bundle use an ad hoc signature.
 
 MFC Miner connects to the MFCoin Main Net. Read the upstream protocol and node source in the [MFCoin repository](https://github.com/PavelMuntyan/mfcoin-2).
 
