@@ -66,15 +66,16 @@ $git = Find-Tool 'git.exe' 'Install Git for Windows.'
 $cargo = Find-Tool 'cargo.exe' 'Install Rustup and the pinned x64 MSVC toolchain.'
 $rustc = Find-Tool 'rustc.exe' 'Install Rustup and the pinned x64 MSVC toolchain.'
 $dotnet = Find-Tool 'dotnet.exe' "Install .NET SDK $sdk."
+if ($env:DOTNET_ROOT) {
+    $dotnetHome = Join-Path $env:DOTNET_ROOT 'dotnet.exe'
+    if (Test-Path -LiteralPath $dotnetHome -PathType Leaf) { $dotnet = $dotnetHome }
+}
 $compiler = Find-Tool 'cl.exe' 'Use x64 Developer PowerShell for Visual Studio 2022 with Desktop development with C++.'
 $linker = Find-Tool 'link.exe' 'Use x64 Developer PowerShell for Visual Studio 2022.'
 $nvcc = Find-Tool 'nvcc.exe' 'Install the CUDA Toolkit and add its bin directory to PATH.'
 $tar = Find-Tool 'tar.exe' 'Use the tar tool included in Windows.'
 if (-not $env:VCToolsVersion -or -not $env:WindowsSDKVersion) {
     throw 'Visual C++ and Windows SDK variables are missing. Use x64 Developer PowerShell for Visual Studio 2022.'
-}
-if ((& $dotnet --version).Trim() -ne $sdk) {
-    throw "Select .NET SDK $sdk before building."
 }
 if (-not $env:LIBCLANG_PATH) {
     $env:LIBCLANG_PATH = Join-Path $env:ProgramFiles 'LLVM\bin'
@@ -85,6 +86,14 @@ if (-not (Test-Path -LiteralPath $libclang -PathType Leaf)) {
 }
 
 New-Item -ItemType Directory -Force -Path $work, $cache, $dist, $stage | Out-Null
+@{ sdk = @{ version = $sdk; rollForward = 'disable' } } |
+    ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'global.json') -Encoding utf8NoBOM
+Push-Location -LiteralPath $work
+try {
+    if ((& $dotnet --version).Trim() -ne $sdk) { throw "Install .NET SDK $sdk before building." }
+} finally {
+    Pop-Location
+}
 $pythonArchive = Join-Path $cache $pythonName
 Get-VerifiedDownload $pythonUrl $pythonArchive $pythonSha
 $pythonExtraction = Join-Path $work 'python-extraction'
@@ -96,6 +105,35 @@ $protocArchive = Join-Path $cache 'protoc-32.0-win64.zip'
 Get-VerifiedDownload $protocUrl $protocArchive $protocSha
 Expand-Archive -LiteralPath $protocArchive -DestinationPath (Join-Path $work 'protobuf')
 $env:PROTOC = Join-Path $work 'protobuf\bin\protoc.exe'
+
+$helpers = Join-Path $stage 'Helpers'
+$resources = Join-Path $stage 'Resources'
+$sessionDirectory = Join-Path $resources 'Session'
+New-Item -ItemType Directory -Path $helpers, $sessionDirectory -Force | Out-Null
+$cudaRoot = Join-Path $work 'cuda-source'
+$cudaSource = Join-Path $cudaRoot 'mining\cuda-sha256.cu'
+$cudaPatch = Join-Path $repo 'ThirdParty\mfcoin-cuda-windows.patch'
+& $git init --quiet $cudaRoot
+& $git -C $cudaRoot config core.autocrlf false
+New-Item -ItemType Directory -Path (Split-Path -Parent $cudaSource) | Out-Null
+$cudaUrl = "https://raw.githubusercontent.com/PavelMuntyan/mfcoin-2/$cudaRevision/mining/cuda-sha256.cu"
+Get-VerifiedDownload $cudaUrl $cudaSource $cudaSha
+& $git -C $cudaRoot apply --check $cudaPatch
+& $git -C $cudaRoot apply $cudaPatch
+$cudaExe = Join-Path $helpers 'MFCCudaMiner.exe'
+$cudaArguments = @(
+    '-O3', '-std=c++14', '--cudart=static',
+    '-gencode', 'arch=compute_89,code=sm_89',
+    '-gencode', 'arch=compute_89,code=compute_89',
+    '-Xcompiler', '/MT,/Brepro,/utf-8',
+    '-Xlinker', '/Brepro',
+    $cudaSource, '-o', $cudaExe, 'ws2_32.lib', 'bcrypt.lib'
+)
+& $nvcc @cudaArguments
+& $cudaExe --host-self-test
+if ($VerifyCuda) {
+    & $cudaExe --validate-only
+}
 
 $nodeSource = Join-Path $work 'node-source'
 $nodePatch = Join-Path $repo 'ThirdParty\mfcoin-2.patch'
@@ -131,45 +169,21 @@ try {
 } finally {
     Pop-Location
 }
-$helpers = Join-Path $stage 'Helpers'
-$resources = Join-Path $stage 'Resources'
-$sessionDirectory = Join-Path $resources 'Session'
-New-Item -ItemType Directory -Path $helpers, $sessionDirectory -Force | Out-Null
 $node = Join-Path $helpers 'mfc-node.exe'
 Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR "$target\release\solochain-template-node.exe") -Destination $node
 & $node --version
-
-$cudaRoot = Join-Path $work 'cuda-source'
-$cudaSource = Join-Path $cudaRoot 'mining\cuda-sha256.cu'
-$cudaPatch = Join-Path $repo 'ThirdParty\mfcoin-cuda-windows.patch'
-& $git init --quiet $cudaRoot
-& $git -C $cudaRoot config core.autocrlf false
-New-Item -ItemType Directory -Path (Split-Path -Parent $cudaSource) | Out-Null
-$cudaUrl = "https://raw.githubusercontent.com/PavelMuntyan/mfcoin-2/$cudaRevision/mining/cuda-sha256.cu"
-Get-VerifiedDownload $cudaUrl $cudaSource $cudaSha
-& $git -C $cudaRoot apply --check $cudaPatch
-& $git -C $cudaRoot apply $cudaPatch
-$cudaExe = Join-Path $helpers 'MFCCudaMiner.exe'
-$cudaArguments = @(
-    '-O3', '-std=c++14', '--cudart=static',
-    '-gencode', 'arch=compute_89,code=sm_89',
-    '-gencode', 'arch=compute_89,code=compute_89',
-    '-Xcompiler', '/MT,/Brepro,/utf-8',
-    '-Xlinker', '/Brepro',
-    $cudaSource, '-o', $cudaExe, 'ws2_32.lib', 'bcrypt.lib'
-)
-& $nvcc @cudaArguments
-& $cudaExe --host-self-test
-if ($VerifyCuda) {
-    & $cudaExe --validate-only
-}
 
 $appPath = Join-Path $repo 'Sources\Windows\App\MFCMiner.csproj'
 $publishArguments = @(
     'publish', $appPath, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
     '-p:ContinuousIntegrationBuild=true', '-o', $stage
 )
-& $dotnet @publishArguments
+Push-Location -LiteralPath $work
+try {
+    & $dotnet @publishArguments
+} finally {
+    Pop-Location
+}
 Copy-Item -LiteralPath (Join-Path $repo 'Resources\chain-spec.raw.json') -Destination $resources
 Copy-Item -LiteralPath (Join-Path $repo 'Sources\Session\miner_session.py') -Destination $sessionDirectory
 Copy-Item -LiteralPath (Join-Path $repo 'Sources\Windows\Session\windows_process.py') -Destination $sessionDirectory
