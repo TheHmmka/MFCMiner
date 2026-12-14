@@ -25,6 +25,7 @@ from contextlib import contextmanager, nullcontext
 
 
 WINDOWS = os.name == "nt"
+LINUX = sys.platform.startswith("linux")
 if WINDOWS:
     # -I drops the script directory from sys.path. Load our adjacent helper
     # by its exact path while keeping the embedded interpreter isolated.
@@ -42,8 +43,11 @@ SPEC = CONTENTS / "Resources" / "chain-spec.raw.json"
 CURL = str(Path(os.environ["SystemRoot"]) / "System32" / "curl.exe") if WINDOWS else "/usr/bin/curl"
 QUIET_PROCESS = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 MINING_PROCESS = windows_process.hidden_console() if WINDOWS else {}
-GPU_BACKEND = "CUDA" if WINDOWS else "Metal"
-GPU_OPTION = "--cuda" if WINDOWS else "--metal"
+GPU_BACKEND = "CUDA" if WINDOWS or LINUX else "Metal"
+GPU_OPTION = "--" + GPU_BACKEND.lower()
+NODE_NAME = {"win32": "mfc-windows-miner", "linux": "mfc-linux-miner"}.get(
+    sys.platform, "mfc-mac-miner"
+)
 MAINNET_GENESIS = "0x1a468127d7396489006914e0b82cbf7638f0447b044b41e0b64a456e1be2be7e"
 STATUS_URL = "https://mf.life/api/mainnet/network-status"
 CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
@@ -270,7 +274,7 @@ def run_node(data_root, port, output, public_key, gate, *, threads):
     command = [str(NODE), "--chain", str(SPEC), "--base-path", str(data_root / "node-data"),
                "--rpc-port", str(port), "--rpc-methods", "safe", "--listen-addr", "/ip4/127.0.0.1/tcp/0",
                "--no-mdns", "--no-prometheus", "--no-telemetry", "--offchain-worker", "never",
-               "--name", "mfc-windows-miner" if WINDOWS else "mfc-mac-miner",
+               "--name", NODE_NAME,
                "--validator", "--pow-mining-threads", str(threads),
                "--pow-payout-account", public_key, "--network-backend", "libp2p"]
     env = os.environ.copy()
@@ -304,7 +308,7 @@ def read_commands(read_chunk, buffer, selection, allowed_values):
 def run_gpu(executable, port, gate, output):
     if executable is None:
         return nullcontext()
-    if WINDOWS:
+    if WINDOWS or LINUX:
         # A fixed ASCII gate name is sufficient even with a Unicode profile path.
         command = [str(executable), "--rpc", f"http://127.0.0.1:{port}", "--gate", gate.name]
         cwd = gate.parent

@@ -1,0 +1,198 @@
+name: Linux preview
+
+on:
+  push:
+    branches: [linux]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep the container on the oldest supported glibc.  The Debian 12
+  # bookworm-slim multi-arch image is selected for both native jobs.
+  DEBIAN_FRONTEND: noninteractive
+  RUST_VERSION: 1.93.0
+  LIBCLANG_PATH: /usr/lib/llvm-14/lib
+
+jobs:
+  build:
+    name: Build and reproduce (${{ matrix.arch }})
+    if: github.ref == 'refs/heads/linux'
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            build: reference
+            runner: ubuntu-24.04
+            rust_target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            build: reference
+            runner: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+          - arch: amd64
+            build: rebuild
+            runner: ubuntu-24.04
+            rust_target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            build: rebuild
+            runner: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+    steps:
+      - name: Install reproducible build prerequisites
+        shell: bash
+        run: |
+          set -euxo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl unzip xz-utils git build-essential cmake pkg-config \
+            libssl-dev libclang-dev python3 \
+            python3-gi gir1.2-gtk-3.0 \
+            gir1.2-ayatanaappindicator3-0.1 xvfb xauth dbus-x11 file binutils \
+            dpkg-dev
+          if [[ "${{ matrix.arch }}" == amd64 && "${{ matrix.build }}" == reference ]]; then
+            # CUDA's official Debian 12 repository.  Install only toolkit
+            # pieces required by the build; no driver is installed in CI.
+            curl --fail --location --retry 3 \
+              https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/cuda-keyring_1.1-1_all.deb \
+              --output /tmp/cuda-keyring.deb
+            echo 'e7f219eab6fe4819cdb5c15b98233dc3420302d9c00883219cd3d896857cf48d  /tmp/cuda-keyring.deb' | sha256sum --check -
+            dpkg --install /tmp/cuda-keyring.deb
+            apt-get update
+            apt-get install -y --no-install-recommends \
+              cuda-nvcc-13-2=13.2.78-1 cuda-cudart-dev-13-2=13.2.75-1 \
+              cuda-crt-13-2=13.2.78-1 cuda-cuobjdump-13-2=13.2.78-1 \
+              libnvvm-13-2=13.2.78-1 libnvptxcompiler-13-2=13.2.78-1 \
+              cuda-cudart-13-2=13.2.75-1 cuda-cccl-13-2=13.2.75-1
+            export PATH="/usr/local/cuda-13.2/bin:$PATH"
+            nvcc --version | grep -F 'V13.2.78'
+            test -x /usr/local/cuda-13.2/bin/cuobjdump
+            echo '/usr/local/cuda-13.2/bin' >> "$GITHUB_PATH"
+          fi
+          # Install the exact Rust release without sharing a Cargo registry
+          # between the independent builds below.
+          curl --proto '=https' --tlsv1.2 --fail --location --retry 3 \
+            https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          . "$HOME/.cargo/env"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install "$RUST_VERSION-${{ matrix.rust_target }}" --profile minimal
+          rustc +"$RUST_VERSION-${{ matrix.rust_target }}" --version --verbose
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: ${{ matrix.build }}
+          persist-credentials: false
+      - name: Build from an empty tree
+        shell: bash
+        working-directory: ${{ matrix.build }}
+        env:
+          CARGO_HOME: ${{ runner.temp }}/mfc-cargo-${{ matrix.arch }}-${{ matrix.build }}
+        run: |
+          set -euxo pipefail
+          test ! -e .build && test ! -e dist
+          if [[ "${{ matrix.arch }}" == amd64 && "${{ matrix.build }}" == reference ]]; then
+            export CUDA_HOME=/usr/local/cuda-13.2
+          fi
+          if [[ "${{ matrix.build }}" == reference ]]; then
+            ./Scripts/build-linux.sh --jobs 4
+          else
+            ./Scripts/build-linux.sh --node-only --jobs 4
+          fi
+          test -x dist/linux/mfc-node
+          test -s dist/linux/build.txt
+          test -s dist/linux/SHA256SUMS.txt
+          (cd dist/linux && sha256sum --strict --check SHA256SUMS.txt)
+          if [[ "${{ matrix.build }}" == reference ]]; then
+            test -s dist/linux/MFC-Miner-1.10.2-linux-${{ matrix.arch }}.deb
+          fi
+
+      - name: Install package and run an offscreen tray smoke test
+        if: matrix.build == 'reference'
+        shell: bash
+        working-directory: reference
+        run: |
+          set -euxo pipefail
+          apt-get install -y --no-install-recommends ./dist/linux/MFC-Miner-1.10.2-linux-${{ matrix.arch }}.deb
+          dpkg-query --showformat='${Status}\n' --show mfc-miner | grep -Fx 'install ok installed'
+          cmp -- dist/linux/mfc-node /usr/lib/mfc-miner/Helpers/mfc-node
+          /usr/bin/python3 -I -B Scripts/test-session-output.py /usr/lib/mfc-miner/Resources/Session/miner_session.py
+          /usr/bin/python3 -I -B - <<'PY'
+          import json
+          import subprocess
+          import tempfile
+
+          with tempfile.TemporaryDirectory() as data:
+              command = [
+                  "/usr/bin/python3", "-I", "-B", "-u",
+                  "/usr/lib/mfc-miner/Resources/Session/miner_session.py", data,
+              ]
+              created = json.loads(subprocess.check_output([*command, "--create-wallet"], timeout=20))
+              address = created["address"]
+              checked = json.loads(subprocess.check_output(
+                  [*command, "--check-wallet", address], timeout=20,
+              ))
+              assert created["state"] == "wallet" and len(created["recoveryPhrase"].split()) == 12
+              assert checked == {"state": "wallet", "address": address}
+              print("Offline wallet creation and public-address validation passed.")
+          PY
+          if [[ "${{ matrix.arch }}" == amd64 ]]; then
+            elf_list=$(cuobjdump --list-elf /usr/lib/mfc-miner/Helpers/MFCCudaMiner)
+            for arch in sm_75 sm_86 sm_89 sm_120; do grep -q "$arch" <<<"$elf_list"; done
+            ptx=$(cuobjdump --dump-ptx --gpu-architecture sm_75 /usr/lib/mfc-miner/Helpers/MFCCudaMiner)
+            grep -Eq '^[[:space:]]*\.target[[:space:]]+sm_75\b' <<<"$ptx"
+          fi
+          timeout --kill-after=5s 8s dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' \
+            /usr/bin/mfc-miner || status=$?
+          [[ "${status:-0}" == 0 || "${status:-0}" == 124 ]]
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MFC-Miner-Linux-${{ matrix.arch }}-${{ matrix.build }}
+          path: ${{ matrix.build }}/dist/linux/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  compare:
+    name: Compare reproducible nodes (${{ matrix.arch }})
+    needs: build
+    if: github.ref == 'refs/heads/linux'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: MFC-Miner-Linux-${{ matrix.arch }}-reference
+          path: reference
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: MFC-Miner-Linux-${{ matrix.arch }}-rebuild
+          path: rebuild
+      - name: Compare nodes and manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd reference && sha256sum --strict --check SHA256SUMS.txt)
+          (cd rebuild && sha256sum --strict --check SHA256SUMS.txt)
+          cmp -- reference/mfc-node rebuild/mfc-node
+          ref_sha=$(sha256sum reference/mfc-node | cut -d ' ' -f1)
+          rebuild_sha=$(sha256sum rebuild/mfc-node | cut -d ' ' -f1)
+          printf 'Architecture: %s\nReference SHA-256: %s\nRebuild SHA-256: %s\nIdentical bytes: yes\n' \
+            '${{ matrix.arch }}' "$ref_sha" "$rebuild_sha" | tee mfc-node-reproducibility.txt "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MFC-Miner-Linux-${{ matrix.arch }}-reproducibility
+          path: mfc-node-reproducibility.txt
+          retention-days: 14

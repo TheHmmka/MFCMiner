@@ -129,6 +129,10 @@ rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal
 
 MFC Miner подключается к MFCoin Main Net. Исходный код узла и описание протокола доступны в [репозитории MFCoin](https://github.com/PavelMuntyan/mfcoin-2).
 
+## Тестовая сборка Linux
+
+GitHub Actions в ветке `linux` собирает пакеты для Debian. ARM64-версия поддерживает CPU-майнинг и подходит для теста в UTM. В x86_64-версию входят CPU-майнинг и NVIDIA CUDA. [Установка и сборка для Linux](BUILD-LINUX.md)
+
 ## Лицензия
 
 MFC Miner распространяется по лицензии MIT. [Лицензия](../LICENSE) · [Включённое ПО](../ThirdParty/README.md)

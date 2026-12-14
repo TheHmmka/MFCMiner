@@ -1,4 +1,4 @@
-"""Verify that Windows child processes cannot overwrite mining measurements."""
+"""Check GPU invocation and that child output preserves mining measurements."""
 
 import os
 from pathlib import Path
@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest.mock import patch
 
 
 BLOCK = "Successfully mined block on top of: local block"
@@ -19,6 +20,22 @@ def emitter(*lines):
 def check(session_path, directory):
     session = runpy.run_path(str(session_path))
     backend = session["GPU_BACKEND"].upper()
+    uses_cuda = os.name == "nt" or sys.platform.startswith("linux")
+    assert backend == ("CUDA" if uses_cuda else "METAL")
+    assert session["GPU_OPTION"] == ("--cuda" if uses_cuda else "--metal")
+    gpu_helper = directory / "gpu-helper"
+    gate = directory / "state" / "menu-ready-test"
+    run_gpu = session["run_gpu"]
+    with patch.dict(run_gpu.__globals__, {"run_worker": lambda command, cwd, output, **kwargs: (command, cwd, kwargs)}):
+        command, cwd, flags = run_gpu(gpu_helper, 53123, gate, None)
+    if uses_cuda:
+        assert command == [str(gpu_helper), "--rpc", "http://127.0.0.1:53123", "--gate", gate.name]
+        assert cwd == gate.parent
+    else:
+        assert command == [str(gpu_helper), "53123", str(gate)]
+        assert cwd == session["CONTENTS"]
+    assert flags == {"gpu": True}
+
     rate = f"MFC_{backend}_HASHRATE load=75 hps=1234567890"
     other_rate = f"MFC_{backend}_HASHRATE load=75 hps=9876543210"
     legacy = directory / "legacy.log"

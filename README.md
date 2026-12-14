@@ -129,6 +129,10 @@ The script writes the ZIP, detached `mfc-node.exe`, toolchain record and checksu
 
 MFC Miner connects to the MFCoin Main Net. Read the upstream protocol and node source in the [MFCoin repository](https://github.com/PavelMuntyan/mfcoin-2).
 
+## Linux preview
+
+Debian x86_64 and ARM64 test packages are available from the `linux` branch workflow. The ARM64 build supports CPU mining for testing in UTM. The x86_64 build includes CPU and NVIDIA CUDA mining. [Linux installation and build guide](docs/BUILD-LINUX.md)
+
 ## License
 
 MFC Miner is distributed under the MIT License. [License](LICENSE) · [Included software](ThirdParty/README.md)
