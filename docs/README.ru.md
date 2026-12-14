@@ -4,7 +4,7 @@
 
 Нативный майнер MFCoin Main Net для строки меню macOS и области уведомлений Windows. Узел и всё необходимое для работы входят в комплект. На Mac с Apple Silicon доступны Metal и CPU, на Windows x64 — CUDA и CPU. Интерфейс обоих приложений на английском.
 
-[English README](../README.md) · [Все релизы](https://github.com/TheHmmka/MFCMiner/releases)
+[Инструкция для macOS](#macos) · [Инструкция для Windows](#windows) · [English README](../README.md) · [Все релизы](https://github.com/TheHmmka/MFCMiner/releases)
 
 ## Скачать
 
@@ -14,11 +14,11 @@
 
 ### Windows x64
 
-[Скачать MFC Miner 1.10.2 для Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/MFC-Miner-1.10.2-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/SHA256SUMS.txt) · [Установка и сборка для Windows](BUILD-WINDOWS.md)
+[Скачать MFC Miner 1.10.2 для Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/MFC-Miner-1.10.2-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/SHA256SUMS.txt) · [Страница Windows-релиза](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.2-windows)
 
-Приложение поддерживает майнинг на CPU и CUDA-майнинг на GeForce RTX серий 20, 30, 40 и 50. Сверьте хеш ZIP с `SHA256SUMS.txt`, полностью распакуйте архив и откройте `MFCMiner.exe`. Файл без цифровой подписи, поэтому Microsoft Defender SmartScreen может показать предупреждение.
+## macOS
 
-## Требования macOS
+### Требования macOS
 
 - Mac с Apple Silicon, M1 или новее
 - macOS 11 Big Sur или новее
@@ -26,7 +26,7 @@
 
 Минимальная версия сборки — macOS 11. Работу релиза проверяли на M4 Max с macOS 26.
 
-## Установка и первый запуск на macOS
+### Установка и первый запуск на macOS
 
 1. Откройте DMG и перетащите **MFC Miner** в папку **Applications**.
 2. Запустите приложение из Applications. В строке меню появится значок молотка.
@@ -36,7 +36,7 @@
 
 После первого нажатия **Start mining** встроенный узел синхронизируется с Main Net. Как только он догонит сеть, начнётся майнинг.
 
-### Первое открытие и Gatekeeper
+#### Первое открытие и Gatekeeper
 
 macOS может запросить подтверждение, поскольку релиз не подписан сертификатом Developer ID. Подтвердите запуск этого приложения один раз.
 
@@ -47,13 +47,13 @@ macOS может запросить подтверждение, поскольк
 
 В macOS Big Sur и Monterey этот пункт находится в **Системные настройки → Защита и безопасность → Основные → Открыть всё равно**. Разрешение относится только к этому приложению. [Инструкция Apple](https://support.apple.com/en-us/102445)
 
-## Кошелёк и данные на macOS
+### Кошелёк и данные на macOS
 
 При создании кошелька 12 слов восстановления генерируются локально. Они показываются один раз, поэтому сохраните их в надёжном месте до закрытия окна. Для подключения существующего кошелька, получения наград и просмотра баланса достаточно публичного адреса `mfcx1…`. Никому не передавайте слова восстановления и приватные ключи.
 
 Настройки, публичный адрес для наград, база Main Net и журналы хранятся в `~/Library/Application Support/MFC Miner`. Баланс приложение получает из публичного обозревателя MFCoin.
 
-## Режимы и мониторинг на macOS
+### Режимы и мониторинг на macOS
 
 - майнинг через Metal GPU или CPU
 - ограничение нагрузки GPU от 25% до 100%
@@ -67,7 +67,7 @@ macOS может запросить подтверждение, поскольк
 
 Награды зависят от состояния Main Net. Хешрейт и время работы не гарантируют получение награды. Майнинг потребляет электричество и может повысить нагрев и шум вентиляторов.
 
-## Сборка из исходников на macOS
+### Сборка из исходников на macOS
 
 Для сборки на Mac с Apple Silicon нужны Xcode со Swift 6, Rustup и компилятор Protobuf `protoc`. Выполните в каталоге репозитория.
 
@@ -81,6 +81,51 @@ rustup toolchain install 1.93.0 --profile minimal
 В релизе есть отдельный неподписанный узел для независимой сверки, отчёт с точными версиями инструментов и входными хешами, а также список контрольных сумм файлов приложения. `SHA256SUMS.txt` позволяет проверить скачанные файлы, включая DMG.
 
 Встроенный CPython от Astral сохраняет исходные байты и подписи из проверенного архива. Бинарники MFC Miner и пакет приложения используют ad hoc-подпись.
+
+## Windows
+
+### Требования Windows
+
+- Windows x64 и интернет для синхронизации с Main Net и майнинга.
+- Для CUDA-майнинга нужен совместимый драйвер NVIDIA. В ZIP входит готовый код для GeForce RTX серий 20, 30, 40 и 50 и PTX для других совместимых видеокарт NVIDIA с compute capability от 7.5. [Совместимость CUDA и руководство по сборке](BUILD-WINDOWS.md)
+
+### Установка и первый запуск на Windows
+
+Скачайте ZIP для Windows и `SHA256SUMS.txt`. Выполните эту команду в PowerShell из папки загрузок и сравните результат со строкой ZIP в `SHA256SUMS.txt`.
+
+```powershell
+Get-FileHash .\MFC-Miner-1.10.2-windows-x64.zip -Algorithm SHA256
+```
+
+1. Полностью распакуйте ZIP в одну папку и откройте из неё `MFCMiner.exe`.
+2. Щёлкните правой кнопкой по значку молотка в области уведомлений. В меню **Wallet** выберите **Create wallet…** или **Connect wallet…**, чтобы ввести существующий публичный адрес `mfcx1…`.
+3. В меню **Device** выберите **CPU** или **CUDA (NVIDIA GPU)**, затем нажмите **Start mining**. При первом запуске майнинг начнётся после того, как встроенный узел догонит Main Net.
+
+Файл `MFCMiner.exe` без цифровой подписи. При первом запуске Microsoft Defender SmartScreen может показать предупреждение. [Документация Microsoft SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+
+### Кошелёк и данные на Windows
+
+При создании кошелька 12 слов восстановления показываются один раз. Сохраните их до закрытия окна. Для подключения существующего кошелька достаточно публичного адреса для наград.
+
+Настройки, публичный адрес, база узла и журналы хранятся в `%LOCALAPPDATA%\MFC Miner`. Журнал текущей сессии открывается через **Open mining log** в меню значка.
+
+### Режимы и мониторинг на Windows
+
+- **CPU threads** задаёт число потоков CPU.
+- **GPU schedule** задаёт дневную нагрузку GPU и время переключения. По умолчанию нагрузка составляет 75% с 08:00 до 22:00 по локальному времени Windows и 100% ночью. Выключите расписание, чтобы задать **Manual GPU load** от 25% до 100%.
+- **Hashrate** показывает статус синхронизации, а после начала майнинга — измеренный хешрейт в МХ/с. **Balance** и **Blocks this session** обновляются во время работы.
+- **Stop mining** завершает текущую сессию. После остановки можно сменить устройство или подключить другой кошелёк.
+
+### Сборка из исходников на Windows
+
+Используйте x64 Developer PowerShell для Visual Studio 2022 и установите [нужные версии Windows SDK, .NET, CUDA, LLVM и Rust](BUILD-WINDOWS.md#build-on-windows). Выполните команды из каталога репозитория.
+
+```powershell
+rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal
+.\Scripts\build-windows.ps1
+```
+
+Скрипт сохраняет в `dist\` ZIP, отдельный `mfc-node.exe`, отчёт о версиях инструментов и контрольные суммы. [Проверка воспроизводимости Windows-сборки](BUILD-WINDOWS.md#check-the-build)
 
 MFC Miner подключается к MFCoin Main Net. Исходный код узла и описание протокола доступны в [репозитории MFCoin](https://github.com/PavelMuntyan/mfcoin-2).
 

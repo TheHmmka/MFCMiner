@@ -4,7 +4,7 @@
 
 Community MFCoin Main Net miner for the macOS menu bar and Windows notification area. Each download includes the node and everything the app needs to run. Use Metal or CPU mining on Apple Silicon, and CUDA or CPU mining on Windows x64.
 
-[Русская инструкция](docs/README.ru.md) · [Download releases](https://github.com/TheHmmka/MFCMiner/releases)
+[macOS instructions](#macos) · [Windows instructions](#windows) · [Русская инструкция](docs/README.ru.md) · [All releases](https://github.com/TheHmmka/MFCMiner/releases)
 
 ## Downloads
 
@@ -14,11 +14,11 @@ Community MFCoin Main Net miner for the macOS menu bar and Windows notification 
 
 ### Windows x64
 
-[Download MFC Miner 1.10.2 for Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/MFC-Miner-1.10.2-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/SHA256SUMS.txt) · [Windows installation and build guide](docs/BUILD-WINDOWS.md)
+[Download MFC Miner 1.10.2 for Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/MFC-Miner-1.10.2-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/SHA256SUMS.txt) · [Windows release notes](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.2-windows)
 
-The Windows app supports CPU mining and CUDA mining on GeForce RTX 20, 30, 40 and 50 series GPUs. Verify the ZIP against `SHA256SUMS.txt`, extract the entire archive and open `MFCMiner.exe`. The executable is unsigned, so Microsoft Defender SmartScreen may show a warning.
+## macOS
 
-## macOS requirements
+### macOS requirements
 
 - Apple Silicon Mac, M1 or newer
 - macOS 11 Big Sur or newer
@@ -26,7 +26,7 @@ The Windows app supports CPU mining and CUDA mining on GeForce RTX 20, 30, 40 an
 
 The deployment target is macOS 11. Runtime checks for this release were performed on an M4 Max with macOS 26.
 
-## Install and start on macOS
+### Install and start on macOS
 
 1. Open the DMG and drag **MFC Miner** to **Applications**.
 2. Launch it from Applications. The app appears as a hammer icon in the menu bar.
@@ -36,7 +36,7 @@ The deployment target is macOS 11. Runtime checks for this release were performe
 
 The first time you choose **Start mining**, the bundled node syncs with Main Net. Mining begins once the node has caught up.
 
-### Gatekeeper on first launch
+#### Gatekeeper on first launch
 
 macOS may ask for confirmation because this release is not signed with a Developer ID certificate. Approve this app once for this Mac.
 
@@ -47,13 +47,13 @@ macOS may ask for confirmation because this release is not signed with a Develop
 
 On macOS Big Sur and Monterey, use **System Preferences → Security & Privacy → General → Open Anyway**. The approval applies to this app. [Apple’s Gatekeeper guide](https://support.apple.com/en-us/102445)
 
-## Wallet and data on macOS
+### Wallet and data on macOS
 
 Creating a wallet generates the recovery words locally. The 12 words are shown once, so save them in a secure place before closing the window. Importing an existing wallet for rewards and balance monitoring needs only its public `mfcx1…` address. Never share recovery words or private keys.
 
 The app stores preferences, the public payout address, the Main Net database and logs at `~/Library/Application Support/MFC Miner`. It reads the balance from the public MFCoin explorer.
 
-## macOS controls and monitoring
+### macOS controls and monitoring
 
 - Metal GPU or CPU mining modes
 - GPU load limits from 25% to 100%
@@ -67,7 +67,7 @@ Schedules use the Mac’s local time. If a schedule is not enabled, the manually
 
 Mining rewards are determined by the live network. Hashrate and mining time do not guarantee a reward. Running a miner uses electricity and may increase heat and fan noise.
 
-## Build from source on macOS
+### Build from source on macOS
 
 Install Xcode with Swift 6, Rustup, and Protobuf's `protoc` on an Apple Silicon Mac. Run the following in the repository.
 
@@ -81,6 +81,51 @@ The script builds the pinned node, verifies the bundled Python archive and write
 The release includes the unsigned node for independent comparison, a build record with exact toolchain versions and input digests, and a checksum manifest for the installed app. `SHA256SUMS.txt` verifies the downloads, including the DMG.
 
 The bundled Astral CPython runtime retains the bytes and signatures from its verified archive. The MFC Miner executables and app bundle use an ad hoc signature.
+
+## Windows
+
+### Windows requirements
+
+- Windows x64 and an internet connection for Main Net synchronization and mining.
+- For CUDA mining, a compatible NVIDIA driver. The ZIP targets GeForce RTX 20, 30, 40 and 50 series GPUs and includes PTX for other compatible NVIDIA GPUs with compute capability 7.5 or later. [CUDA compatibility and build guide](docs/BUILD-WINDOWS.md)
+
+### Install and start on Windows
+
+Download the Windows ZIP and `SHA256SUMS.txt`. In PowerShell, run this command from the download folder and compare the result with the ZIP entry in `SHA256SUMS.txt`.
+
+```powershell
+Get-FileHash .\MFC-Miner-1.10.2-windows-x64.zip -Algorithm SHA256
+```
+
+1. Extract the entire ZIP into one folder and open `MFCMiner.exe` from that folder.
+2. Right-click the hammer icon in the Windows notification area. In **Wallet**, select **Create wallet…** or **Connect wallet…** to enter an existing public `mfcx1…` address.
+3. In **Device**, select **CPU** or **CUDA (NVIDIA GPU)**, then choose **Start mining**. The first session waits for the bundled node to catch up with Main Net.
+
+`MFCMiner.exe` is unsigned. Microsoft Defender SmartScreen may show a warning on first launch. [Microsoft SmartScreen documentation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+
+### Wallet and data on Windows
+
+Wallet creation shows the 12 recovery words once. Save them before closing the window. An existing wallet can be connected using its public payout address.
+
+Preferences, the public payout address, the node database and logs are stored under `%LOCALAPPDATA%\MFC Miner`. Use **Open mining log** in the notification area menu to view the session log.
+
+### Windows controls and monitoring
+
+- **CPU threads** sets how many CPU threads the miner uses.
+- **GPU schedule** controls the daytime GPU load and start times. By default, the miner uses 75% from 08:00 to 22:00 in Windows local time and 100% overnight. Turn off the schedule to choose **Manual GPU load** from 25% to 100%.
+- **Hashrate** shows sync status during startup and measured MH/s once mining begins. **Balance** and **Blocks this session** update while the miner is running.
+- **Stop mining** ends the current session. You can then change devices or connect another wallet.
+
+### Build from source on Windows
+
+Use x64 Developer PowerShell for Visual Studio 2022 and install the [required Windows SDK, .NET, CUDA, LLVM and Rust tools](docs/BUILD-WINDOWS.md#build-on-windows). Run these commands from the repository folder.
+
+```powershell
+rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal
+.\Scripts\build-windows.ps1
+```
+
+The script writes the ZIP, detached `mfc-node.exe`, toolchain record and checksums to `dist\`. [Reproducible Windows build instructions](docs/BUILD-WINDOWS.md#check-the-build)
 
 MFC Miner connects to the MFCoin Main Net. Read the upstream protocol and node source in the [MFCoin repository](https://github.com/PavelMuntyan/mfcoin-2).
 
