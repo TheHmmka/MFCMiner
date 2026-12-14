@@ -6,13 +6,13 @@ The same CUDA executable includes a `compute_75` PTX fallback. On other supporte
 
 ## Install on Windows
 
-1. Download the Windows x64 ZIP and `SHA256SUMS.txt` for the same version. [GitHub Releases](https://github.com/TheHmmka/MFCMiner/releases)
+1. Download the Windows x64 ZIP and `SHA256SUMS.txt` for the same version. [MFC Miner 1.10.2 for Windows](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.2-windows)
 2. Compare the ZIP's SHA-256 with the entry for that filename in `SHA256SUMS.txt`, then extract the entire ZIP into a folder.
 3. Open `MFCMiner.exe`. Right-click the MFC Miner icon in the notification area to connect a public Main Net wallet address, choose a device and start mining.
 
 `MFCMiner.exe` is unsigned. Microsoft Defender SmartScreen may show a warning when you first launch the downloaded app. [Microsoft SmartScreen documentation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
-For CI builds, the `MFC-Miner-Windows-x64` artifact contains the ZIP and the versioned checksum manifest. [Windows branch builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
+The Windows CI workflow runs on `main` and `windows`. Its `MFC-Miner-Windows-x64` artifact contains the ZIP and the versioned checksum manifest. [Windows CI builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
 
 CUDA uses the installed NVIDIA Windows driver. The build tools are only required for rebuilding the app. For a local GPU check, open PowerShell in the extracted folder and run:
 
@@ -48,7 +48,7 @@ The ZIP, detached unsigned node, component checksums, build record and download 
 
 The node build remaps Rust source paths and applies MSVC's `/d1trimfile` to native dependencies. MSVC includes the source path in identifiers for unnamed C++ namespaces, including those in RocksDB. Trimming the path before compilation keeps these names independent of the checkout and Cargo locations. [MSVC unnamed namespace example](https://stackoverflow.com/a/75626281)
 
-The Windows workflow builds the node on two fresh runners with separate checkout and Cargo paths. It verifies the downloads against the checksum manifest and compares the node in the ZIP with both detached binaries. It saves `SHA256SUMS.txt` and the reproducibility report in the `Windows-node-reproducibility` artifact. [Windows branch builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
+The Windows workflow builds the node on two fresh runners with separate checkout and Cargo paths. It verifies the downloads against the checksum manifest and compares the node in the ZIP with both detached binaries. It saves `SHA256SUMS.txt` and the reproducibility report in the `Windows-node-reproducibility` artifact. [Windows CI builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
 
 ```powershell
 Get-FileHash .\dist\MFC-Miner-1.10.2-windows-x64.zip -Algorithm SHA256

@@ -2,21 +2,23 @@
 
 # MFC Miner
 
-Community MFCoin Main Net miner for the macOS menu bar. One download includes the node, Metal and CPU mining, and everything the app needs to run.
+Community MFCoin Main Net miner for the macOS menu bar and Windows notification area. Each download includes the node and everything the app needs to run. Use Metal or CPU mining on Apple Silicon, and CUDA or CPU mining on Windows x64.
 
 [Русская инструкция](docs/README.ru.md) · [Download releases](https://github.com/TheHmmka/MFCMiner/releases)
 
-## Download
+## Downloads
 
-The current release is **v1.9.3** for Apple Silicon.
+### macOS on Apple Silicon
 
 [Download MFC-Miner-1.9.3-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.3/MFC-Miner-1.9.3-macOS-arm64.dmg)
 
 ### Windows x64
 
-The Windows app supports CPU mining and CUDA mining on GeForce RTX 20, 30, 40 and 50 series GPUs. `MFCMiner.exe` is unsigned, so Microsoft Defender SmartScreen may show a warning when you first open it. Verify the ZIP against `SHA256SUMS.txt` before opening the app. [Windows installation and build guide](docs/BUILD-WINDOWS.md)
+[Download MFC Miner 1.10.2 for Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/MFC-Miner-1.10.2-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/SHA256SUMS.txt) · [Windows installation and build guide](docs/BUILD-WINDOWS.md)
 
-## Requirements
+The Windows app supports CPU mining and CUDA mining on GeForce RTX 20, 30, 40 and 50 series GPUs. Verify the ZIP against `SHA256SUMS.txt`, extract the entire archive and open `MFCMiner.exe`. The executable is unsigned, so Microsoft Defender SmartScreen may show a warning.
+
+## macOS requirements
 
 - Apple Silicon Mac, M1 or newer
 - macOS 11 Big Sur or newer
@@ -24,7 +26,7 @@ The Windows app supports CPU mining and CUDA mining on GeForce RTX 20, 30, 40 an
 
 The deployment target is macOS 11. Runtime checks for this release were performed on an M4 Max with macOS 26.
 
-## Install and start
+## Install and start on macOS
 
 1. Open the DMG and drag **MFC Miner** to **Applications**.
 2. Launch it from Applications. The app appears as a hammer icon in the menu bar.
@@ -45,13 +47,13 @@ macOS may ask for confirmation because this release is not signed with a Develop
 
 On macOS Big Sur and Monterey, use **System Preferences → Security & Privacy → General → Open Anyway**. The approval applies to this app. [Apple’s Gatekeeper guide](https://support.apple.com/en-us/102445)
 
-## Wallet and data
+## Wallet and data on macOS
 
 Creating a wallet generates the recovery words locally. The 12 words are shown once, so save them in a secure place before closing the window. Importing an existing wallet for rewards and balance monitoring needs only its public `mfcx1…` address. Never share recovery words or private keys.
 
 The app stores preferences, the public payout address, the Main Net database and logs at `~/Library/Application Support/MFC Miner`. It reads the balance from the public MFCoin explorer.
 
-## Controls and monitoring
+## macOS controls and monitoring
 
 - Metal GPU or CPU mining modes
 - GPU load limits from 25% to 100%
@@ -65,7 +67,7 @@ Schedules use the Mac’s local time. If a schedule is not enabled, the manually
 
 Mining rewards are determined by the live network. Hashrate and mining time do not guarantee a reward. Running a miner uses electricity and may increase heat and fan noise.
 
-## Build from source
+## Build from source on macOS
 
 Install Xcode with Swift 6, Rustup, and Protobuf's `protoc` on an Apple Silicon Mac. Run the following in the repository.
 

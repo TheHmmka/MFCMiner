@@ -1,8 +1,8 @@
-name: Windows preview
+name: Windows x64
 
 on:
   push:
-    branches: [windows]
+    branches: [main, windows]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     name: Build (${{ matrix.build }})
-    if: github.ref == 'refs/heads/windows'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/windows'
     runs-on: windows-2022
     timeout-minutes: 90
     strategy:
