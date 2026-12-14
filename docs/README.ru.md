@@ -2,9 +2,9 @@
 
 # MFC Miner
 
-Нативный майнер MFCoin Main Net для строки меню macOS и области уведомлений Windows. Узел и всё необходимое для работы входят в комплект. На Mac с Apple Silicon доступны Metal и CPU, на Windows x64 — CUDA и CPU. Интерфейс обоих приложений на английском.
+Нативный майнер MFCoin Main Net для строки меню macOS, области уведомлений Windows и системного трея Linux. Узел и всё необходимое для работы входят в комплект. На Mac с Apple Silicon доступны Metal и CPU, на Windows x64 и Linux AMD64 — CUDA и CPU. Интерфейс приложений на английском.
 
-[Инструкция для macOS](#macos) · [Инструкция для Windows](#windows) · [English README](../README.md) · [Все релизы](https://github.com/TheHmmka/MFCMiner/releases)
+[Инструкция для macOS](#macos) · [Инструкция для Windows](#windows) · [Тестовая версия Linux](#тестовая-сборка-linux) · [English README](../README.md) · [Все релизы](https://github.com/TheHmmka/MFCMiner/releases)
 
 ## Скачать
 
@@ -15,6 +15,10 @@
 ### Windows x64
 
 [Скачать MFC Miner 1.10.2 для Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/MFC-Miner-1.10.2-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/SHA256SUMS.txt) · [Страница Windows-релиза](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.2-windows)
+
+### Тестовая версия Linux
+
+[Скачать Linux AMD64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-linux-preview/MFC-Miner-1.10.2-linux-amd64.deb) · [Скачать Linux ARM64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-linux-preview/MFC-Miner-1.10.2-linux-arm64.deb) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-linux-preview/SHA256SUMS.txt) · [Страница Linux-релиза](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.2-linux-preview)
 
 ## macOS
 
@@ -131,7 +135,16 @@ MFC Miner подключается к MFCoin Main Net. Исходный код �
 
 ## Тестовая сборка Linux
 
-GitHub Actions в ветке `linux` собирает пакеты для Debian. ARM64-версия поддерживает CPU-майнинг и подходит для теста в UTM. В x86_64-версию входят CPU-майнинг и NVIDIA CUDA. [Установка и сборка для Linux](BUILD-LINUX.md)
+Это нативный пакет Debian для Debian 12 или новее. ARM64 поддерживает CPU-майнинг и подходит для Linux-виртуалки на Apple Silicon, включая UTM. AMD64 поддерживает CPU-майнинг и содержит помощник NVIDIA CUDA. Пакет использует системный Python из Debian. Реальный прогон CUDA на физической NVIDIA ещё не выполнялся, поэтому перед длительным майнингом проверьте его на своём компьютере.
+
+Проверьте архитектуру командой `dpkg --print-architecture`, скачайте соответствующий `.deb` и сверяйте его с `SHA256SUMS.txt` из релиза до установки. Пакет и отдельный CUDA-помощник не подписаны. Если в рабочем столе нет AppIndicator, приложение показывает отдельное окно с теми же элементами управления.
+
+```sh
+sha256sum --ignore-missing --strict --check SHA256SUMS.txt
+sudo apt install ./MFC-Miner-1.10.2-linux-arm64.deb
+```
+
+Для x86_64 используйте имя файла `amd64`. Запустите **MFC Miner** из меню приложений, создайте или подключите публичный адрес `mfcx1…` и включите майнинг. В GNOME можно установить `gnome-shell-extension-appindicator`, чтобы значок появился в верхней панели. [Инструкция по установке и воспроизводимой сборке Linux](BUILD-LINUX.md)
 
 ## Лицензия
 

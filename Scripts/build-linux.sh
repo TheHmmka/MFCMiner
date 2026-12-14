@@ -37,6 +37,7 @@ command -v rustc >/dev/null || { echo 'rustc (Rustup) is required' >&2; exit 1; 
 command -v rustup >/dev/null || { echo 'rustup is required for the pinned Rust toolchain' >&2; exit 1; }
 command -v dpkg >/dev/null || { echo 'dpkg is required (Debian)' >&2; exit 1; }
 command -v dpkg-deb >/dev/null || { echo 'dpkg-deb is required (Debian)' >&2; exit 1; }
+command -v dpkg-query >/dev/null || { echo 'dpkg-query is required (Debian)' >&2; exit 1; }
 command -v sha256sum >/dev/null || { echo 'sha256sum is required' >&2; exit 1; }
 command -v curl >/dev/null || { echo 'curl is required' >&2; exit 1; }
 
@@ -76,6 +77,8 @@ mkdir -p "$cargo_home"
 export CARGO_HOME CARGO_TARGET_DIR="$target_dir" CARGO_INCREMENTAL=0
 export CARGO_HOME=$(cd "$cargo_home" && pwd -P)
 export SKIP_WASM_BUILD=1 SOURCE_DATE_EPOCH="$epoch" LC_ALL=C TZ=UTC
+debian_snapshot=${MFC_DEBIAN_SNAPSHOT:-20261214T120000Z}
+[[ "$debian_snapshot" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || { echo 'MFC_DEBIAN_SNAPSHOT must look like YYYYMMDDTHHMMSSZ' >&2; exit 1; }
 if [[ -z "${LIBCLANG_PATH:-}" ]] && command -v clang >/dev/null 2>&1; then
     export LIBCLANG_PATH="$(dirname "$(command -v clang)")/../lib"
 fi
@@ -132,16 +135,23 @@ if command -v strip >/dev/null; then strip --strip-debug "$node"; fi
 node_record="$work/build.txt"
 {
     printf 'MFC Miner Linux build\nVersion: 1.10.2\nArchitecture: %s\nTarget: %s\n' "$arch" "$target"
-    printf 'Upstream: %s\nMFCoin node commit: %s\nCUDA source commit: %s\nSOURCE_DATE_EPOCH: %s\n' "$upstream" "$node_revision" "$cuda_revision" "$SOURCE_DATE_EPOCH"
+    printf 'Upstream: %s\nMFCoin node commit: %s\nCUDA source commit: %s\nSOURCE_DATE_EPOCH: %s\nDebian snapshot: %s\n' "$upstream" "$node_revision" "$cuda_revision" "$SOURCE_DATE_EPOCH" "$debian_snapshot"
     printf 'Rust toolchain: %s\n' "$rust_toolchain"
     rustc +"$rust_toolchain" --version --verbose
     cargo +"$rust_toolchain" --version
     printf 'protoc: '; "$PROTOC" --version
     printf 'gcc: '; ${CC:-cc} --version | sed -n '1p'
+    if command -v g++ >/dev/null 2>&1; then printf 'g++: '; g++ --version | sed -n '1p'; fi
     if command -v clang >/dev/null 2>&1; then printf 'clang: '; clang --version | sed -n '1p'; fi
     if command -v llvm-config >/dev/null 2>&1; then printf 'libclang/LLVM: '; llvm-config --version; fi
+    if command -v ld >/dev/null 2>&1; then printf 'binutils ld: '; ld --version | sed -n '1p'; fi
+    if command -v openssl >/dev/null 2>&1; then printf 'OpenSSL: '; openssl version; fi
+    if command -v python3 >/dev/null 2>&1; then printf 'Python: '; python3 --version; fi
+    if command -v nvcc >/dev/null 2>&1; then printf 'nvcc: '; nvcc --version | tail -n 1; fi
     printf 'libc: '; ldd --version | sed -n '1p'
     printf 'dpkg: '; dpkg --version | sed -n '1p'
+    printf '\nInstalled Debian package versions\n'
+    dpkg-query -W -f='${db:Status-Status}\t${binary:Package}=${Version}\n' | sed -n 's/^installed\t//p' | LC_ALL=C sort
     printf '\nBuild inputs\n'
     sha256sum "$source_dir/Cargo.lock" | sed "s#  $source_dir/#  #"
     sha256sum "$node_patch" | sed "s#  $root/#  #"
@@ -259,9 +269,21 @@ find "$stage" -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
 dpkg-deb --build --root-owner-group "$stage" "$dist/MFC-Miner-1.10.2-linux-$arch.deb" >/dev/null
 install -m 755 "$node" "$dist/mfc-node"
 install -m 644 "$node_record" "$dist/build.txt"
+components="$dist/components.txt"
+(
+    cd "$stage"
+    find usr -type f -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' file; do
+        sha256sum "$file"
+    done
+) > "$components"
+if [[ "$cuda_built" == true ]]; then
+    install -m 755 "$cuda_helper" "$dist/MFCCudaMiner"
+fi
 (
     cd "$dist"
     rm -f SHA256SUMS.txt
-    sha256sum "MFC-Miner-1.10.2-linux-$arch.deb" mfc-node build.txt > SHA256SUMS.txt
+    files=("MFC-Miner-1.10.2-linux-$arch.deb" mfc-node build.txt components.txt)
+    if [[ "$cuda_built" == true ]]; then files+=(MFCCudaMiner); fi
+    sha256sum "${files[@]}" > SHA256SUMS.txt
 )
-printf 'Package: %s\nCUDA included: %s\nSHA256SUMS: %s\n' "$dist/MFC-Miner-1.10.2-linux-$arch.deb" "$cuda_built" "$dist/SHA256SUMS.txt"
+printf 'Package: %s\nCUDA included: %s\nComponents: %s\nSHA256SUMS: %s\n' "$dist/MFC-Miner-1.10.2-linux-$arch.deb" "$cuda_built" "$components" "$dist/SHA256SUMS.txt"

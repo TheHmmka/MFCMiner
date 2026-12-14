@@ -2,9 +2,9 @@
 
 # MFC Miner
 
-Community MFCoin Main Net miner for the macOS menu bar and Windows notification area. Each download includes the node and everything the app needs to run. Use Metal or CPU mining on Apple Silicon, and CUDA or CPU mining on Windows x64.
+Community MFCoin Main Net miner for the macOS menu bar, Windows notification area and Linux desktop tray. Each download includes the node and everything the app needs to run. Use Metal or CPU mining on Apple Silicon, CUDA or CPU mining on Windows x64, and CPU or NVIDIA CUDA mining on Linux.
 
-[macOS instructions](#macos) · [Windows instructions](#windows) · [Русская инструкция](docs/README.ru.md) · [All releases](https://github.com/TheHmmka/MFCMiner/releases)
+[macOS instructions](#macos) · [Windows instructions](#windows) · [Linux preview](#linux-preview) · [Русская инструкция](docs/README.ru.md) · [All releases](https://github.com/TheHmmka/MFCMiner/releases)
 
 ## Downloads
 
@@ -15,6 +15,10 @@ Community MFCoin Main Net miner for the macOS menu bar and Windows notification 
 ### Windows x64
 
 [Download MFC Miner 1.10.2 for Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/MFC-Miner-1.10.2-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-windows/SHA256SUMS.txt) · [Windows release notes](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.2-windows)
+
+### Linux AMD64 and ARM64
+
+[Download Linux AMD64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-linux-preview/MFC-Miner-1.10.2-linux-amd64.deb) · [Download Linux ARM64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-linux-preview/MFC-Miner-1.10.2-linux-arm64.deb) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.2-linux-preview/SHA256SUMS.txt) · [Linux preview release](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.2-linux-preview)
 
 ## macOS
 
@@ -131,7 +135,16 @@ MFC Miner connects to the MFCoin Main Net. Read the upstream protocol and node s
 
 ## Linux preview
 
-Debian x86_64 and ARM64 test packages are available from the `linux` branch workflow. The ARM64 build supports CPU mining for testing in UTM. The x86_64 build includes CPU and NVIDIA CUDA mining. [Linux installation and build guide](docs/BUILD-LINUX.md)
+The Linux preview is a native package built for Debian 12. ARM64 supports CPU mining and suits Debian virtual machines on Apple Silicon. AMD64 supports CPU mining and includes the NVIDIA CUDA helper. The package uses Debian’s system Python. CI verifies the CUDA kernels. A physical NVIDIA device test is pending.
+
+Download the package matching `dpkg --print-architecture`, then verify it against the release `SHA256SUMS.txt` before installing. The package and detached helper are unsigned. The application falls back to a small control window when the desktop has no AppIndicator tray.
+
+```sh
+sha256sum --ignore-missing --strict --check SHA256SUMS.txt
+sudo apt install ./MFC-Miner-1.10.2-linux-arm64.deb
+```
+
+Use the `amd64` filename on x86_64. Open **MFC Miner** from the app menu, create or connect a public `mfcx1…` payout address, and start mining. Debian GNOME users can install `gnome-shell-extension-appindicator` to show the hammer icon in the top panel. [Linux installation and reproducible build guide](docs/BUILD-LINUX.md)
 
 ## License
 
