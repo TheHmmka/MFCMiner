@@ -95,6 +95,7 @@ $rustc = Find-Tool 'rustc.exe' 'Install Rustup and the pinned x64 MSVC toolchain
 $compiler = Find-Tool 'cl.exe' 'Use x64 Developer PowerShell for Visual Studio 2022 with Desktop development with C++.'
 $linker = Find-Tool 'link.exe' 'Use x64 Developer PowerShell for Visual Studio 2022.'
 $nvcc = Find-Tool 'nvcc.exe' 'Install the CUDA Toolkit and add its bin directory to PATH.'
+$cuobjdump = Find-Tool 'cuobjdump.exe' 'Install the CUDA binary utilities from the CUDA Toolkit.'
 $tar = Find-Tool 'tar.exe' 'Use the tar tool included in Windows.'
 if (-not $env:VCToolsVersion -or -not $env:WindowsSDKVersion) {
     throw 'Visual C++ and Windows SDK variables are missing. Use x64 Developer PowerShell for Visual Studio 2022.'
@@ -128,15 +129,25 @@ $cudaUrl = "https://raw.githubusercontent.com/PavelMuntyan/mfcoin-2/$cudaRevisio
 Get-VerifiedDownload $cudaUrl $cudaSource $cudaSha
 & $git -C $cudaRoot apply --check $cudaPatch
 & $git -C $cudaRoot apply $cudaPatch
+$cudaArchitectures = 75, 86, 89
 $cudaArguments = @(
-    '-O3', '-std=c++14', '--cudart=static',
-    '-gencode', 'arch=compute_89,code=sm_89',
+    '-O3', '-std=c++14', '--cudart=static'
+    foreach ($architecture in $cudaArchitectures) {
+        '-gencode', "arch=compute_$architecture,code=sm_$architecture"
+    }
     '-gencode', 'arch=compute_89,code=compute_89',
     '-Xcompiler', '/MT,/Brepro,/utf-8',
     '-Xlinker', '/Brepro',
     $cudaSource, '-o', $cudaExe, 'ws2_32.lib', 'bcrypt.lib'
 )
 & $nvcc @cudaArguments
+$cudaImages = (& $cuobjdump --list-elf $cudaExe) -join [Environment]::NewLine
+foreach ($architecture in $cudaArchitectures) {
+    if ($cudaImages -notmatch "\bsm_${architecture}\.cubin\b") {
+        throw "The CUDA executable is missing native code for sm_$architecture."
+    }
+}
+Write-Host $cudaImages
 
 $nodeSource = Join-Path $work 'node-source'
 & $git init --quiet $nodeSource
@@ -194,6 +205,8 @@ $nativeRecord = @(
     (& $rustc "+$rust" --version --verbose)
     (& $cargo "+$rust" --version)
     (& $nvcc --version)
+    "CUDA native architectures verified: $($cudaArchitectures -join ', ')"
+    'CUDA PTX target: compute_89'
     (& $env:PROTOC --version)
     "MFCoin node commit: $nodeRevision"
     "CUDA source commit: $cudaRevision"
@@ -225,6 +238,8 @@ try {
 } finally {
     Pop-Location
 }
+$appSignature = Get-AuthenticodeSignature -LiteralPath (Join-Path $stage 'MFCMiner.exe')
+Write-Host "MFCMiner.exe Authenticode status: $($appSignature.Status)"
 Copy-Item -LiteralPath (Join-Path $repo 'Resources\chain-spec.raw.json') -Destination $resources
 Copy-Item -LiteralPath (Join-Path $repo 'Sources\Session\miner_session.py') -Destination $sessionDirectory
 Copy-Item -LiteralPath (Join-Path $repo 'Sources\Windows\Session\windows_process.py') -Destination $sessionDirectory

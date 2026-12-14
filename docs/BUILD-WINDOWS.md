@@ -1,12 +1,16 @@
 # MFC Miner for Windows x64
 
-The Windows preview runs as a native tray application. It packages the MFCoin node, a CPU miner and an NVIDIA CUDA helper. The CUDA preview targets the RTX 4060 and other NVIDIA GPUs with compute capability 8.9.
+MFC Miner for Windows runs as a native tray application. The package includes the MFCoin node, a CPU miner and a CUDA miner with native code for compute capabilities 7.5, 8.6 and 8.9, which cover the GeForce RTX 20, 30 and 40 series. [NVIDIA GPU compute capabilities](https://developer.nvidia.com/cuda/gpus)
 
-## Try the preview
+## Install on Windows
 
-1. Download the `MFC-Miner-Windows-x64` artifact from a successful run on the `windows` branch. [Windows preview builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
-2. Extract the artifact and then extract the Windows x64 ZIP inside it into a folder.
+1. Download the Windows x64 ZIP and `SHA256SUMS.txt` for the same version. [GitHub Releases](https://github.com/TheHmmka/MFCMiner/releases)
+2. Compare the ZIP's SHA-256 with the entry for that filename in `SHA256SUMS.txt`, then extract the entire ZIP into a folder.
 3. Open `MFCMiner.exe`. Right-click the MFC Miner icon in the notification area to connect a public Main Net wallet address, choose a device and start mining.
+
+`MFCMiner.exe` is unsigned. Microsoft Defender SmartScreen may show a warning when you first launch the downloaded app. [Microsoft SmartScreen documentation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+
+For CI builds, the `MFC-Miner-Windows-x64` artifact contains the ZIP and the versioned checksum manifest. [Windows branch builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
 
 CUDA uses the installed NVIDIA Windows driver. The build tools are only required for rebuilding the app. For a local GPU check, open PowerShell in the extracted folder and run:
 
@@ -26,7 +30,7 @@ Use x64 Developer PowerShell for Visual Studio 2022 with these tools installed:
 - Visual Studio 2022 with Desktop development with C++. The CI build uses MSVC toolset 14.44.35207 and Windows SDK 10.0.26100.0.
 - x64 LLVM with `libclang.dll` in its `bin` directory. Set `LIBCLANG_PATH` when LLVM is installed outside `C:\Program Files\LLVM`.
 - .NET SDK 10.0.403.
-- NVIDIA CUDA Toolkit 13.2.1, with `nvcc` on `PATH`.
+- NVIDIA CUDA Toolkit 13.2.1, with `nvcc` and `cuobjdump` on `PATH`.
 - Rustup with the pinned Rust toolchain.
 
 ```powershell
@@ -34,7 +38,7 @@ rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal
 .\Scripts\build-windows.ps1
 ```
 
-Use `-VerifyCuda` to also run the GPU device test during the build. The Windows builder verifies the CPU SHA-256 reference, executable node version and offline wallet creation and linking. The build script downloads the pinned Windows CPython and Protobuf archives, verifies their SHA-256 values and bundles Python as extracted.
+Use `-VerifyCuda` to also run the GPU device test during the build. The Windows builder checks that the CUDA executable contains all three native GPU targets. It verifies the CPU SHA-256 reference, executable node version and offline wallet creation and linking. The build script downloads the pinned Windows CPython and Protobuf archives, verifies their SHA-256 values and bundles Python as extracted.
 
 ## Check the build
 
@@ -42,11 +46,11 @@ The ZIP, detached unsigned node, component checksums, build record and download 
 
 The node build remaps Rust source paths and applies MSVC's `/d1trimfile` to native dependencies. MSVC includes the source path in identifiers for unnamed C++ namespaces, including those in RocksDB. Trimming the path before compilation keeps these names independent of the checkout and Cargo locations. [MSVC unnamed namespace example](https://stackoverflow.com/a/75626281)
 
-The Windows preview workflow builds the node on two fresh runners with separate checkout and Cargo paths. It compares the SHA-256 and exact bytes of the two unsigned `mfc-node.exe` files and saves the result in the `Windows-node-reproducibility` artifact. [Windows preview builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
+The Windows workflow builds the node on two fresh runners with separate checkout and Cargo paths. It verifies the downloads against the checksum manifest and compares the node in the ZIP with both detached binaries. It saves `SHA256SUMS.txt` and the reproducibility report in the `Windows-node-reproducibility` artifact. [Windows branch builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
 
 ```powershell
-Get-FileHash .\dist\MFC-Miner-1.10.1-preview-windows-x64.zip -Algorithm SHA256
-Get-Content .\dist\MFC-Miner-1.10.1-preview-windows-x64-SHA256SUMS.txt
+Get-FileHash .\dist\MFC-Miner-1.10.2-windows-x64.zip -Algorithm SHA256
+Get-Content .\dist\MFC-Miner-1.10.2-windows-x64-SHA256SUMS.txt
 ```
 
 The CUDA helper comes from the source revision and SHA-256 listed in the official mining guide, plus the Windows patch in this repository. [MFCoin mining guide](https://mf.life/mining/)

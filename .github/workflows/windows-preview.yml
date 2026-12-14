@@ -40,7 +40,7 @@ jobs:
         with:
           cuda: '13.2.1'
           method: network
-          sub-packages: '["nvcc", "cudart", "crt", "nvvm"]'
+          sub-packages: '["nvcc", "cudart", "crt", "nvvm", "cuobjdump"]'
       - name: Install Rust
         shell: pwsh
         run: rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal
@@ -95,6 +95,21 @@ jobs:
         with:
           name: Windows-node-rebuild
           path: rebuild
+      - name: Verify the release checksums and the node inside the ZIP
+        shell: bash
+        working-directory: reference
+        run: |
+          shopt -s nullglob
+          manifests=(*-windows-x64-SHA256SUMS.txt)
+          packages=(*-windows-x64.zip)
+          nodes=(*-windows-x64-mfc-node.exe)
+          if (( ${#manifests[@]} != 1 || ${#packages[@]} != 1 || ${#nodes[@]} != 1 )); then
+            echo 'Expected one checksum manifest, ZIP and detached node.' >&2
+            exit 1
+          fi
+          tr -d '\r' < "${manifests[0]}" > ../SHA256SUMS.txt
+          sha256sum --strict --check ../SHA256SUMS.txt
+          unzip -p "${packages[0]}" Helpers/mfc-node.exe | cmp -- "${nodes[0]}" -
       - name: Verify identical node hashes and bytes
         shell: bash
         run: |
@@ -120,6 +135,8 @@ jobs:
         if: always()
         with:
           name: Windows-node-reproducibility
-          path: mfc-node-reproducibility.txt
+          path: |
+            SHA256SUMS.txt
+            mfc-node-reproducibility.txt
           if-no-files-found: warn
           retention-days: 14

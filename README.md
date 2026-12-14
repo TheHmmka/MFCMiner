@@ -12,6 +12,10 @@ The current release is **v1.9.3** for Apple Silicon.
 
 [Download MFC-Miner-1.9.3-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.3/MFC-Miner-1.9.3-macOS-arm64.dmg)
 
+### Windows x64
+
+The Windows app supports CPU mining and CUDA mining on GeForce RTX 20, 30 and 40 series GPUs. `MFCMiner.exe` is unsigned, so Microsoft Defender SmartScreen may show a warning when you first open it. Verify the ZIP against `SHA256SUMS.txt` before opening the app. [Windows installation and build guide](docs/BUILD-WINDOWS.md)
+
 ## Requirements
 
 - Apple Silicon Mac, M1 or newer
