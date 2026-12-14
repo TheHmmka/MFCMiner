@@ -129,13 +129,14 @@ $cudaUrl = "https://raw.githubusercontent.com/PavelMuntyan/mfcoin-2/$cudaRevisio
 Get-VerifiedDownload $cudaUrl $cudaSource $cudaSha
 & $git -C $cudaRoot apply --check $cudaPatch
 & $git -C $cudaRoot apply $cudaPatch
-$cudaArchitectures = 75, 86, 89
+$cudaArchitectures = 75, 86, 89, 120
+$cudaPtxArchitecture = 75
 $cudaArguments = @(
     '-O3', '-std=c++14', '--cudart=static'
     foreach ($architecture in $cudaArchitectures) {
         '-gencode', "arch=compute_$architecture,code=sm_$architecture"
     }
-    '-gencode', 'arch=compute_89,code=compute_89',
+    '-gencode', "arch=compute_$cudaPtxArchitecture,code=compute_$cudaPtxArchitecture",
     '-Xcompiler', '/MT,/Brepro,/utf-8',
     '-Xlinker', '/Brepro',
     $cudaSource, '-o', $cudaExe, 'ws2_32.lib', 'bcrypt.lib'
@@ -148,6 +149,16 @@ foreach ($architecture in $cudaArchitectures) {
     }
 }
 Write-Host $cudaImages
+$cudaPtx = (& $cuobjdump --dump-ptx --gpu-architecture "sm_$cudaPtxArchitecture" $cudaExe) -join [Environment]::NewLine
+if ($cudaPtx -notmatch "(?m)^[ \t]*\.target[ \t]+sm_${cudaPtxArchitecture}\b") {
+    throw "The CUDA executable is missing the compute_$cudaPtxArchitecture PTX fallback."
+}
+foreach ($kernel in 'mineKernel', 'validateKernel') {
+    if ($cudaPtx -notmatch "\.entry[ \t]+\S*${kernel}") {
+        throw "The compute_$cudaPtxArchitecture PTX fallback is missing $kernel."
+    }
+}
+Write-Host "CUDA PTX fallback verified for compute_$cudaPtxArchitecture."
 
 $nodeSource = Join-Path $work 'node-source'
 & $git init --quiet $nodeSource
@@ -206,7 +217,7 @@ $nativeRecord = @(
     (& $cargo "+$rust" --version)
     (& $nvcc --version)
     "CUDA native architectures verified: $($cudaArchitectures -join ', ')"
-    'CUDA PTX target: compute_89'
+    "CUDA PTX target verified: compute_$cudaPtxArchitecture"
     (& $env:PROTOC --version)
     "MFCoin node commit: $nodeRevision"
     "CUDA source commit: $cudaRevision"

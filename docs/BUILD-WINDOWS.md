@@ -1,6 +1,8 @@
 # MFC Miner for Windows x64
 
-MFC Miner for Windows runs as a native tray application. The package includes the MFCoin node, a CPU miner and a CUDA miner with native code for compute capabilities 7.5, 8.6 and 8.9, which cover the GeForce RTX 20, 30 and 40 series. [NVIDIA GPU compute capabilities](https://developer.nvidia.com/cuda/gpus)
+MFC Miner for Windows runs as a native tray application. The package includes the MFCoin node, a CPU miner and a CUDA miner with native code for compute capabilities 7.5, 8.6, 8.9 and 12.0, which cover the GeForce RTX 20, 30, 40 and 50 series. [NVIDIA GPU compute capabilities](https://developer.nvidia.com/cuda/gpus)
+
+The same CUDA executable includes a `compute_75` PTX fallback. On other supported NVIDIA GPUs with compute capability 7.5 or later, the driver can compile the embedded PTX for the installed GPU. The fallback needs an NVIDIA driver that supports the PTX emitted by CUDA Toolkit 13.2.1. [CUDA binary compatibility](https://docs.nvidia.com/cuda/blackwell-compatibility-guide/index.html#application-compatibility-on-blackwell-architecture) · [CUDA driver compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html#application-considerations-for-minor-version-compatibility)
 
 ## Install on Windows
 
@@ -38,7 +40,7 @@ rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal
 .\Scripts\build-windows.ps1
 ```
 
-Use `-VerifyCuda` to also run the GPU device test during the build. The Windows builder checks that the CUDA executable contains all three native GPU targets. It verifies the CPU SHA-256 reference, executable node version and offline wallet creation and linking. The build script downloads the pinned Windows CPython and Protobuf archives, verifies their SHA-256 values and bundles Python as extracted.
+Use `-VerifyCuda` to also run the GPU device test during the build. The Windows builder checks all four native GPU targets and the PTX versions of the mining and GPU test kernels. It verifies the CPU SHA-256 reference, executable node version and offline wallet creation and linking. The build script downloads the pinned Windows CPython and Protobuf archives, verifies their SHA-256 values and bundles Python as extracted.
 
 ## Check the build
 

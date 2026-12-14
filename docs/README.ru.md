@@ -14,7 +14,7 @@
 
 ### Windows x64
 
-Приложение поддерживает майнинг на CPU и CUDA-майнинг на GeForce RTX серий 20, 30 и 40. Файл `MFCMiner.exe` без цифровой подписи, поэтому Microsoft Defender SmartScreen может показать предупреждение при первом запуске. Перед запуском сверьте хеш ZIP с `SHA256SUMS.txt`. [Установка и сборка для Windows](BUILD-WINDOWS.md)
+Приложение поддерживает майнинг на CPU и CUDA-майнинг на GeForce RTX серий 20, 30, 40 и 50. Файл `MFCMiner.exe` без цифровой подписи, поэтому Microsoft Defender SmartScreen может показать предупреждение при первом запуске. Перед запуском сверьте хеш ZIP с `SHA256SUMS.txt`. [Установка и сборка для Windows](BUILD-WINDOWS.md)
 
 ## Требования
 
