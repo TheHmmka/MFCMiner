@@ -45,6 +45,9 @@ QUIET_PROCESS = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {
 MINING_PROCESS = windows_process.hidden_console() if WINDOWS else {}
 GPU_BACKEND = "CUDA" if WINDOWS or LINUX else "Metal"
 GPU_OPTION = "--" + GPU_BACKEND.lower()
+GPU_BACKENDS = {GPU_OPTION: GPU_BACKEND}
+if WINDOWS:
+    GPU_BACKENDS["--opencl"] = "OpenCL"
 NODE_NAME = {"win32": "mfc-windows-miner", "linux": "mfc-linux-miner"}.get(
     sys.platform, "mfc-mac-miner"
 )
@@ -57,7 +60,6 @@ BECH32M = 0x2BC830A3
 MFC_ADDRESS = re.compile(r"mfcx1[023456789acdefghjklmnpqrstuvwxyz]{59}")
 PUBLIC_KEY = re.compile(r"0x[0-9a-f]{64}")
 HASHRATE_SAMPLE = re.compile(r"^MFC_HASHRATE threads=(\d+) hps=(\d+)$")
-GPU_HASHRATE_SAMPLE = re.compile(rf"^MFC_{GPU_BACKEND.upper()}_HASHRATE(?: load=(\d+))? hps=(\d+)$")
 GPU_LOAD_LEVELS = (25, 50, 75, 100)
 RPC_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -212,9 +214,12 @@ def stop_process(process):
 
 
 class SessionOutput:
-    def __init__(self, log, use_gpu):
+    def __init__(self, log, use_gpu, gpu_backend=GPU_BACKEND):
         self.log = log
         self.use_gpu = use_gpu
+        self.gpu_hashrate_sample = re.compile(
+            rf"^MFC_{gpu_backend.upper()}_HASHRATE(?: load=(\d+))? hps=(\d+)$"
+        )
         self.lock = threading.Lock()
         self.blocks = 0
         self.sample = None
@@ -231,7 +236,7 @@ class SessionOutput:
                         if not gpu and "Successfully mined block on top of:" in line:
                             self.blocks += 1
                         if gpu == self.use_gpu:
-                            pattern = GPU_HASHRATE_SAMPLE if gpu else HASHRATE_SAMPLE
+                            pattern = self.gpu_hashrate_sample if gpu else HASHRATE_SAMPLE
                             match = pattern.fullmatch(line.rstrip())
                             if match:
                                 self.sample = (int(match[1] or 100), int(match[2]), time.monotonic())
@@ -309,7 +314,7 @@ def run_gpu(executable, port, gate, output):
     if executable is None:
         return nullcontext()
     if WINDOWS or LINUX:
-        # A fixed ASCII gate name is sufficient even with a Unicode profile path.
+        # CUDA and OpenCL use a fixed ASCII gate name, even in a Unicode profile.
         command = [str(executable), "--rpc", f"http://127.0.0.1:{port}", "--gate", gate.name]
         cwd = gate.parent
     else:
@@ -340,7 +345,8 @@ def ensure_node_key(data_root):
         raise RuntimeError("The local node could not save its private network key.")
 
 
-def serve(data_root, threads, capacity, address=None, gpu_executable=None, gpu_load=100):
+def serve(data_root, threads, capacity, address=None, gpu_executable=None, gpu_load=100,
+          gpu_backend=GPU_BACKEND):
     if not NODE.is_file() or not SPEC.is_file():
         raise RuntimeError("The app is missing the local node or its Main Net configuration.")
     use_gpu = gpu_executable is not None
@@ -364,7 +370,7 @@ def serve(data_root, threads, capacity, address=None, gpu_executable=None, gpu_l
     emit("connecting", log=log.name)
     ensure_node_key(data_root)
     with log.open("a", encoding="utf-8", buffering=1) as stream:
-        output = SessionOutput(stream, use_gpu)
+        output = SessionOutput(stream, use_gpu, gpu_backend)
         with (
             run_node(data_root, port, output, key, gate, threads=0 if use_gpu else capacity) as process,
             run_gpu(gpu_executable, port, gate, output) as gpu,
@@ -383,7 +389,7 @@ def serve(data_root, threads, capacity, address=None, gpu_executable=None, gpu_l
                     if process.poll() is not None:
                         raise RuntimeError(f"The local node exited with code {process.returncode}.")
                     if gpu is not None and gpu.poll() is not None:
-                        raise RuntimeError(f"The {GPU_BACKEND} miner exited with code {gpu.returncode}.")
+                        raise RuntimeError(f"The {gpu_backend} miner exited with code {gpu.returncode}. Open the mining log for details.")
                     state = "connecting"
                     height = None
                     try:
@@ -452,11 +458,13 @@ def main():
         return
     gpu_executable = None
     gpu_load = 100
-    if len(arguments) in (4, 5) and arguments[2] == GPU_OPTION:
+    gpu_backend = GPU_BACKEND
+    if len(arguments) in (4, 5) and arguments[2] in GPU_BACKENDS:
+        gpu_backend = GPU_BACKENDS[arguments[2]]
         gpu_executable = Path(arguments[3])
         if (not gpu_executable.is_absolute() or not gpu_executable.is_file()
                 or not os.access(gpu_executable, os.X_OK)):
-            raise RuntimeError(f"The app could not start its {GPU_BACKEND} miner executable.")
+            raise RuntimeError(f"The app could not start its {gpu_backend} miner executable.")
         if len(arguments) == 5:
             try:
                 gpu_load = int(arguments[4])
@@ -488,7 +496,7 @@ def main():
             raise
         if WINDOWS:
             windows_process.keep_children_in_job()
-        serve(data_root, threads, capacity, address, gpu_executable, gpu_load)
+        serve(data_root, threads, capacity, address, gpu_executable, gpu_load, gpu_backend)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 param(
     [ValidateRange(1, 32)]
     [int]$Jobs = 4,
-    [switch]$VerifyCuda
+    [switch]$VerifyCuda,
+    [switch]$VerifyOpenCl
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,8 +87,13 @@ New-Item -ItemType Directory -Path $helpers, $sessionDirectory -Force | Out-Null
 
 $node = Join-Path $helpers 'mfc-node.exe'
 $cudaExe = Join-Path $helpers 'MFCCudaMiner.exe'
+$openclExe = Join-Path $helpers 'MFCOpenClMiner.exe'
 $nodePatch = Join-Path $repo 'ThirdParty\mfcoin-2.patch'
 $cudaPatch = Join-Path $repo 'ThirdParty\mfcoin-cuda-windows.patch'
+$openclPatch = Join-Path $repo 'ThirdParty\mfcoin-opencl-windows.patch'
+$openclHeaderRevision = '4ea6df132107e3b4b9407f903204b5522fdffcd6'
+$openclHeaderUrl = "https://codeload.github.com/KhronosGroup/OpenCL-Headers/zip/$openclHeaderRevision"
+$openclHeaderSha = '46c483f3517b688dcb47820838b74572d6dc3ee74689f3281d9536ecea7c4179'
 
 $git = Find-Tool 'git.exe' 'Install Git for Windows.'
 $cargo = Find-Tool 'cargo.exe' 'Install Rustup and the pinned x64 MSVC toolchain.'
@@ -160,6 +166,35 @@ foreach ($kernel in 'mineKernel', 'validateKernel') {
 }
 Write-Host "CUDA PTX fallback verified for compute_$cudaPtxArchitecture."
 
+# Build the AMD helper from the same upstream source only after the CUDA
+# source has been compiled.  The OpenCL overlay is applied to a separate copy
+# and never changes the CUDA provenance or its reproducibility inputs.
+$openclRoot = Join-Path $work 'opencl-source'
+$openclSource = Join-Path $openclRoot 'mining\cuda-sha256.cu'
+& $git init --quiet $openclRoot
+& $git -C $openclRoot config core.autocrlf false
+New-Item -ItemType Directory -Path (Split-Path -Parent $openclSource) -Force | Out-Null
+Copy-Item -LiteralPath $cudaSource -Destination $openclSource
+& $git -C $openclRoot apply --check $openclPatch
+& $git -C $openclRoot apply $openclPatch
+$openclArchive = Join-Path $cache "OpenCL-Headers-$openclHeaderRevision.zip"
+Get-VerifiedDownload $openclHeaderUrl $openclArchive $openclHeaderSha
+$openclHeaders = Join-Path $work 'opencl-headers'
+Expand-Archive -LiteralPath $openclArchive -DestinationPath $openclHeaders
+$openclHeaderRoot = Join-Path $openclHeaders "OpenCL-Headers-$openclHeaderRevision"
+$openclInclude = Join-Path $openclHeaderRoot 'CL'
+if (-not (Test-Path -LiteralPath (Join-Path $openclInclude 'cl.h') -PathType Leaf)) { throw 'Pinned OpenCL headers are missing CL/cl.h.' }
+$openclSourceForCompile = Join-Path $work 'opencl-miner.cpp'
+Copy-Item -LiteralPath $openclSource -Destination $openclSourceForCompile
+$openclArguments = @(
+    '/nologo', '/std:c++17', '/EHsc', '/O2', '/MT', '/Brepro', '/utf-8', '/DMFC_USE_OPENCL'
+    "/I$openclHeaderRoot", "/I$(Join-Path $repo 'Sources\Windows\OpenCL')"
+    $openclSourceForCompile, "/Fo$(Join-Path $work 'opencl-miner.obj')", "/Fe$openclExe",
+    '/link', '/Brepro', 'ws2_32.lib', 'bcrypt.lib'
+)
+& $compiler @openclArguments
+if (-not (Test-Path -LiteralPath $openclExe -PathType Leaf)) { throw 'OpenCL helper was not produced.' }
+
 $nodeSource = Join-Path $work 'node-source'
 & $git init --quiet $nodeSource
 & $git -C $nodeSource config core.autocrlf false
@@ -218,6 +253,7 @@ $nativeRecord = @(
     (& $nvcc --version)
     "CUDA native architectures verified: $($cudaArchitectures -join ', ')"
     "CUDA PTX target verified: compute_$cudaPtxArchitecture"
+    "OpenCL headers revision: $openclHeaderRevision"
     (& $env:PROTOC --version)
     "MFCoin node commit: $nodeRevision"
     "CUDA source commit: $cudaRevision"
@@ -229,14 +265,23 @@ $nativeRecord = @(
     "$(Get-Digest $nodePatch)  ThirdParty/mfcoin-2.patch"
     "$cudaSha  mining/cuda-sha256.cu (upstream)"
     "$(Get-Digest $cudaPatch)  ThirdParty/mfcoin-cuda-windows.patch"
+    "$(Get-Digest $openclPatch)  ThirdParty/mfcoin-opencl-windows.patch"
+    "$openclHeaderSha  OpenCL-Headers-$openclHeaderRevision.zip"
+    "$(Get-Digest (Join-Path $repo 'Sources\Windows\OpenCL\OpenClBackend.h'))  Sources/Windows/OpenCL/OpenClBackend.h"
+    "$(Get-Digest (Join-Path $repo 'Sources\Windows\OpenCL\OpenClKernel.h'))  Sources/Windows/OpenCL/OpenClKernel.h"
+    "$(Get-Digest (Join-Path $repo 'Sources\Windows\OpenCL\OpenClMinerMain.h'))  Sources/Windows/OpenCL/OpenClMinerMain.h"
     "$pythonSha  $pythonName"
     "$protocSha  protoc-32.0-win64.zip"
 )
 
 & $node --version
 & $cudaExe --host-self-test
+& $openclExe --host-self-test
 if ($VerifyCuda) {
     & $cudaExe --validate-only
+}
+if ($VerifyOpenCl) {
+    & $openclExe --validate-only
 }
 
 $publishArguments = @(
@@ -280,6 +325,7 @@ $provenance = Join-Path $work "$name-build.txt"
     "Target: $target"
     ".NET SDK: $sdk"
     "CUDA device self-test requested: $VerifyCuda"
+    "OpenCL device self-test requested: $VerifyOpenCl"
     ''
     $nativeRecord
 ) | Set-Content -LiteralPath $provenance -Encoding utf8NoBOM

@@ -14,6 +14,39 @@ The same CUDA executable includes a `compute_75` PTX fallback. On other supporte
 
 The Windows CI workflow runs on `main` and `windows`. Its `MFC-Miner-Windows-x64` artifact contains the ZIP and the versioned checksum manifest. [Windows CI builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
 
+## AMD OpenCL preview (Windows branch)
+
+The `windows` branch also contains a `1.10.3-preview` build with a native
+`AMD (OpenCL)` solo-mining mode. It uses the same bundled node, public payout
+address, live hashrate display and day/night load schedule as CPU and CUDA.
+It targets AMD Radeon GPUs with a current 64-bit Windows driver exposing
+OpenCL 1.2 or newer. This is a branch Actions artifact, not a stable GitHub
+Release; the stable download links above remain on `1.10.2` until the preview
+has been tested on real AMD hardware. [Run history and artifacts for the
+`windows` branch](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml?query=branch%3Awindows)
+
+Download the `MFC-Miner-Windows-x64` artifact from a successful `windows`
+branch run. The ZIP is accompanied by `SHA256SUMS.txt`; verify the ZIP before
+extracting the complete folder. The package is unsigned, so Windows may show
+a SmartScreen warning when it is first opened. After extraction, launch
+`MFCMiner.exe`, choose `AMD (OpenCL)` in the tray menu, connect the payout
+address and start mining. A GPU must be present for the device test; no AMD
+hardware runtime test is claimed for this preview yet.
+
+For an offline check after installing an AMD driver, run:
+
+```powershell
+.\Helpers\MFCOpenClMiner.exe --validate-only
+```
+
+The helper reports the selected OpenCL device and writes the result to the
+mining log. The build script's optional `-VerifyOpenCl` switch performs the
+same device validation on the build machine; without it, CI still runs the
+OpenCL host self-test and packages the helper. The regular Main Net log shows
+synchronization until the node catches up, then the measured hashrate. The
+default schedule remains 75% from 08:00 to 22:00 and 100% overnight, in local
+Windows time.
+
 CUDA uses the installed NVIDIA Windows driver. The build tools are only required for rebuilding the app. For a local GPU check, open PowerShell in the extracted folder and run:
 
 ```powershell
@@ -35,12 +68,16 @@ Use x64 Developer PowerShell for Visual Studio 2022 with these tools installed:
 - NVIDIA CUDA Toolkit 13.2.1, with `nvcc` and `cuobjdump` on `PATH`.
 - Rustup with the pinned Rust toolchain.
 
+The AMD OpenCL helper is built from the pinned Khronos OpenCL headers; no AMD
+SDK is needed at build time. At runtime, `OpenCL.dll` is supplied by the AMD
+Windows driver.
+
 ```powershell
 rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal
 .\Scripts\build-windows.ps1
 ```
 
-Use `-VerifyCuda` to also run the GPU device test during the build. The Windows builder checks all four native GPU targets and the PTX versions of the mining and GPU test kernels. It verifies the CPU SHA-256 reference, executable node version and offline wallet creation and linking. The build script downloads the pinned Windows CPython and Protobuf archives, verifies their SHA-256 values and bundles Python as extracted.
+Use `-VerifyCuda` or `-VerifyOpenCl` to run the corresponding GPU device test during the build. The Windows builder checks all four native CUDA targets and the PTX versions of the mining and GPU test kernels; the OpenCL helper is host-tested on every build. It verifies the CPU SHA-256 reference, executable node version and offline wallet creation and linking. The build script downloads the pinned Windows CPython, Protobuf and OpenCL-header archives, verifies their SHA-256 values and bundles Python as extracted.
 
 ## Check the build
 

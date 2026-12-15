@@ -23,6 +23,7 @@ def check(session_path, directory):
     uses_cuda = os.name == "nt" or sys.platform.startswith("linux")
     assert backend == ("CUDA" if uses_cuda else "METAL")
     assert session["GPU_OPTION"] == ("--cuda" if uses_cuda else "--metal")
+    assert ("--opencl" in session["GPU_BACKENDS"]) == (os.name == "nt")
     gpu_helper = directory / "gpu-helper"
     gate = directory / "state" / "menu-ready-test"
     run_gpu = session["run_gpu"]
@@ -34,6 +35,19 @@ def check(session_path, directory):
     else:
         assert command == [str(gpu_helper), "53123", str(gate)]
         assert cwd == session["CONTENTS"]
+    assert flags == {"gpu": True}
+
+    # Windows OpenCL uses the same localhost RPC and relative gate protocol as
+    # CUDA. Exercise it on every host by isolating the platform globals.
+    opencl_helper = directory / "opencl-helper.exe"
+    with patch.dict(run_gpu.__globals__, {
+        "WINDOWS": True,
+        "LINUX": False,
+        "run_worker": lambda command, cwd, output, **kwargs: (command, cwd, kwargs),
+    }):
+        command, cwd, flags = run_gpu(opencl_helper, 53123, gate, None)
+    assert command == [str(opencl_helper), "--rpc", "http://127.0.0.1:53123", "--gate", gate.name]
+    assert cwd == gate.parent
     assert flags == {"gpu": True}
 
     rate = f"MFC_{backend}_HASHRATE load=75 hps=1234567890"
@@ -58,7 +72,30 @@ def check(session_path, directory):
         assert output.stats(50, started) == (1, None)
         assert output.stats(75, time.monotonic()) == (1, None)
     assert log.read_text(encoding="utf-8").splitlines() == [rate, BLOCK, other_rate]
-    print(f"{backend} hashrate and node block count survived independent child output.")
+
+    # Rates are selected by the active backend. A CUDA sample must not make an
+    # OpenCL session appear alive, and CPU samples remain independent.
+    opencl_rate = "MFC_OPENCL_HASHRATE load=75 hps=2468"
+    cuda_rate = "MFC_CUDA_HASHRATE load=75 hps=1357"
+    with log.open("w", encoding="utf-8", buffering=1) as stream:
+        opencl_output = session["SessionOutput"](stream, use_gpu=True, gpu_backend="OpenCL")
+        started = time.monotonic()
+        with session["run_worker"](emitter(cuda_rate), directory, opencl_output, gpu=True) as worker:
+            assert worker.wait(timeout=10) == 0
+        assert opencl_output.stats(75, started) == (0, None)
+        started = time.monotonic()
+        with session["run_worker"](emitter(opencl_rate), directory, opencl_output, gpu=True) as worker:
+            assert worker.wait(timeout=10) == 0
+        assert opencl_output.stats(75, started) == (0, 2468)
+
+    cpu_rate = "MFC_HASHRATE threads=2 hps=8642"
+    with log.open("w", encoding="utf-8", buffering=1) as stream:
+        cpu_output = session["SessionOutput"](stream, use_gpu=False)
+        started = time.monotonic()
+        with session["run_worker"](emitter(cpu_rate), directory, cpu_output) as worker:
+            assert worker.wait(timeout=10) == 0
+        assert cpu_output.stats(2, started) == (0, 8642)
+    print(f"{backend}, Windows OpenCL and CPU session output verified.")
 
 
 if __name__ == "__main__":

@@ -62,6 +62,8 @@ internal static class TrayGlyph
 
 internal sealed class MinerContext : ApplicationContext
 {
+    private enum MiningDevice { Cpu, Cuda, OpenCl }
+
     private sealed class Update
     {
         public string? State { get; set; }
@@ -115,6 +117,7 @@ internal sealed class MinerContext : ApplicationContext
     private readonly ToolStripMenuItem modeItem = new("Device");
     private readonly ToolStripMenuItem cpuItem = new("CPU");
     private readonly ToolStripMenuItem cudaItem = new("CUDA (NVIDIA GPU)");
+    private readonly ToolStripMenuItem openClItem = new("AMD (OpenCL)");
     private readonly ToolStripMenuItem scheduleItem = new("GPU schedule…");
     private readonly ToolStripMenuItem manualLoadItem = new("Manual GPU load");
     private readonly ToolStripMenuItem walletItem = new("Wallet");
@@ -138,7 +141,7 @@ internal sealed class MinerContext : ApplicationContext
     private int blocks;
     private ulong? hashrate;
     private int selectedThreads = Math.Min(2, Environment.ProcessorCount);
-    private bool cuda = true;
+    private MiningDevice device = MiningDevice.Cuda;
     private int selectedLoad = 75;
     private int? requestedLoad;
     private int? activeLoad;
@@ -158,6 +161,8 @@ internal sealed class MinerContext : ApplicationContext
     {
         public string? Address { get; set; }
         public int Threads { get; set; }
+        public string? Device { get; set; }
+        // Kept for older releases. A missing Device uses this value.
         public bool Cuda { get; set; }
         public int Load { get; set; }
         public Schedule Schedule { get; set; } = new();
@@ -167,8 +172,9 @@ internal sealed class MinerContext : ApplicationContext
     {
         Directory.CreateDirectory(dataRoot);
         LoadSettings();
-        cpuItem.Click += (_, _) => SelectDevice(false);
-        cudaItem.Click += (_, _) => SelectDevice(true);
+        cpuItem.Click += (_, _) => SelectDevice(MiningDevice.Cpu);
+        cudaItem.Click += (_, _) => SelectDevice(MiningDevice.Cuda);
+        openClItem.Click += (_, _) => SelectDevice(MiningDevice.OpenCl);
         toggleItem.Click += (_, _) => ToggleMining();
         scheduleItem.Click += (_, _) => EditSchedule();
         linkWalletItem.Click += (_, _) => _ = ConnectWalletAsync();
@@ -181,7 +187,7 @@ internal sealed class MinerContext : ApplicationContext
             item.Click += (_, _) =>
             {
                 selectedThreads = (int)item.Tag!;
-                if (!cuda && worker is not null) SendSetting(selectedThreads);
+                if (device == MiningDevice.Cpu && worker is not null) SendSetting(selectedThreads);
                 SaveSettings();
                 RefreshMenu();
             };
@@ -197,7 +203,7 @@ internal sealed class MinerContext : ApplicationContext
         }
         modeItem.DropDownItems.Add(threadMenu);
         modeItem.DropDownItems.Add(manualLoadItem);
-        modeItem.DropDownItems.AddRange([cpuItem, cudaItem]);
+        modeItem.DropDownItems.AddRange([cpuItem, cudaItem, openClItem]);
         walletItem.DropDownItems.AddRange([linkWalletItem, createWalletItem, copyWalletItem]);
         menu.Items.AddRange([statusItem, balanceItem, blocksItem, hashrateItem,
             new ToolStripSeparator(), toggleItem, modeItem, scheduleItem,
@@ -221,7 +227,13 @@ internal sealed class MinerContext : ApplicationContext
             if (settings is null) return;
             payoutAddress = ValidAddress(settings.Address) ? settings.Address : null;
             selectedThreads = Math.Clamp(settings.Threads, 1, Math.Max(1, Environment.ProcessorCount));
-            cuda = settings.Cuda;
+            device = settings.Device?.ToLowerInvariant() switch
+            {
+                "cpu" => MiningDevice.Cpu,
+                "cuda" => MiningDevice.Cuda,
+                "opencl" => MiningDevice.OpenCl,
+                _ => settings.Cuda ? MiningDevice.Cuda : MiningDevice.Cpu
+            };
             if (LoadLevels.Contains(settings.Load)) selectedLoad = settings.Load;
             if (settings.Schedule is { IsValid: true }) schedule = settings.Schedule;
         }
@@ -232,7 +244,8 @@ internal sealed class MinerContext : ApplicationContext
     private void SaveSettings()
     {
         var settings = new Settings { Address = payoutAddress, Threads = selectedThreads,
-            Cuda = cuda, Load = selectedLoad, Schedule = schedule };
+            Device = device switch { MiningDevice.Cpu => "cpu", MiningDevice.OpenCl => "opencl", _ => "cuda" },
+            Cuda = device == MiningDevice.Cuda, Load = selectedLoad, Schedule = schedule };
         var temporary = PreferencesPath + ".tmp";
         try
         {
@@ -249,10 +262,10 @@ internal sealed class MinerContext : ApplicationContext
     private static bool ValidAddress(string? address) => address is not null &&
         System.Text.RegularExpressions.Regex.IsMatch(address, "^mfcx1[023456789acdefghjklmnpqrstuvwxyz]{59}$");
 
-    private void SelectDevice(bool useCuda)
+    private void SelectDevice(MiningDevice selectedDevice)
     {
         if (worker is not null) return;
-        cuda = useCuda;
+        device = selectedDevice;
         SaveSettings();
         RefreshMenu();
     }
@@ -277,11 +290,17 @@ internal sealed class MinerContext : ApplicationContext
         startInfo.ArgumentList.Add(selectedThreads.ToString(CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add(payoutAddress!);
         requestedLoad = null;
-        if (cuda)
+        if (device != MiningDevice.Cpu)
         {
-            var helper = Path.Combine(baseDirectory, "Helpers", "MFCCudaMiner.exe");
-            if (!File.Exists(helper)) { MessageBox.Show("MFCCudaMiner.exe is missing.", "MFC Miner"); return; }
-            startInfo.ArgumentList.Add("--cuda"); startInfo.ArgumentList.Add(helper);
+            var useCuda = device == MiningDevice.Cuda;
+            var helperName = useCuda ? "MFCCudaMiner.exe" : "MFCOpenClMiner.exe";
+            var helper = Path.Combine(baseDirectory, "Helpers", helperName);
+            if (!File.Exists(helper))
+            {
+                MessageBox.Show($"{helperName} is missing from the Helpers folder.", "MFC Miner");
+                return;
+            }
+            startInfo.ArgumentList.Add(useCuda ? "--cuda" : "--opencl"); startInfo.ArgumentList.Add(helper);
             requestedLoad = schedule.CurrentLoad(DateTime.Now) ?? selectedLoad;
             startInfo.ArgumentList.Add(requestedLoad.Value.ToString(CultureInfo.InvariantCulture));
         }
@@ -376,7 +395,12 @@ internal sealed class MinerContext : ApplicationContext
             var update = JsonSerializer.Deserialize<Update>(line, JsonOptions);
             if (update is null) return;
             phase = update.State;
-            state = update.State switch { "mining" => cuda ? $"Mining · CUDA" : $"Mining · {update.Threads} threads",
+            state = update.State switch { "mining" => device switch
+                {
+                    MiningDevice.Cuda => "Mining · CUDA",
+                    MiningDevice.OpenCl => "Mining · AMD OpenCL",
+                    _ => $"Mining · {update.Threads} threads"
+                },
                 "syncing" => update.Height is null ? "Synchronizing" : $"Synchronizing · block #{update.Height}",
                 "connecting" => "Connecting to Main Net", "error" => update.Message ?? "Miner error", _ => state };
             if (update.State == "error")
@@ -414,18 +438,21 @@ internal sealed class MinerContext : ApplicationContext
             "mining" => "measuring…",
             _ => "—"
         });
-        modeItem.Text = cuda ? $"Device · CUDA ({activeLoad ?? schedule.CurrentLoad(DateTime.Now) ?? selectedLoad}%)"
+        var gpuDevice = device != MiningDevice.Cpu;
+        var deviceName = device == MiningDevice.Cuda ? "CUDA" : "AMD OpenCL";
+        modeItem.Text = gpuDevice ? $"Device · {deviceName} ({activeLoad ?? schedule.CurrentLoad(DateTime.Now) ?? selectedLoad}%)"
             : $"Device · CPU ({selectedThreads} threads)";
-        cpuItem.Checked = !cuda;
-        cudaItem.Checked = cuda;
-        cpuItem.Enabled = cudaItem.Enabled = worker is null && !walletBusy;
-        threadMenu.Visible = !cuda;
+        cpuItem.Checked = device == MiningDevice.Cpu;
+        cudaItem.Checked = device == MiningDevice.Cuda;
+        openClItem.Checked = device == MiningDevice.OpenCl;
+        cpuItem.Enabled = cudaItem.Enabled = openClItem.Enabled = worker is null && !walletBusy;
+        threadMenu.Visible = !gpuDevice;
         threadMenu.Enabled = !stopping;
-        manualLoadItem.Visible = cuda;
+        manualLoadItem.Visible = gpuDevice;
         manualLoadItem.Enabled = !schedule.Enabled && !stopping;
-        scheduleItem.Visible = cuda;
+        scheduleItem.Visible = gpuDevice;
         scheduleItem.Enabled = !stopping;
-        foreach (var item in threadItems) item.Value.Checked = !cuda && item.Key == selectedThreads;
+        foreach (var item in threadItems) item.Value.Checked = device == MiningDevice.Cpu && item.Key == selectedThreads;
         foreach (var item in loadItems) item.Value.Checked = item.Key == selectedLoad;
         scheduleItem.Text = $"GPU schedule · {(schedule.Enabled ? $"{schedule.DayLoad}% day / 100% night" : "off")}";
         walletItem.Text = payoutAddress is null ? "Wallet" : $"Wallet · {payoutAddress[..10]}…{payoutAddress[^6..]}";
@@ -563,7 +590,7 @@ internal sealed class MinerContext : ApplicationContext
 
     private void ApplySchedule()
     {
-        if (!cuda || workerInput is null || stopping) return;
+        if (device == MiningDevice.Cpu || workerInput is null || stopping) return;
         var load = schedule.CurrentLoad(DateTime.Now) ?? selectedLoad;
         if (load != requestedLoad && SendSetting(load)) requestedLoad = load;
     }

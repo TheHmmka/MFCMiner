@@ -13,6 +13,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  opencl-kernel:
+    name: Verify OpenCL nonce search on a CPU OpenCL device
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/windows'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check packaged kernel against SHA-256 reference
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pocl-opencl-icd python3-pyopencl
+          /usr/bin/python3 -I -B Scripts/test-opencl-kernel.py Sources/Windows/OpenCL/OpenClKernel.h
+
   build:
     name: Build (${{ matrix.build }})
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/windows'
@@ -84,7 +100,7 @@ jobs:
 
   compare:
     name: Compare unsigned Windows nodes
-    needs: build
+    needs: [build, opencl-kernel]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -101,15 +117,19 @@ jobs:
         run: |
           shopt -s nullglob
           manifests=(*-windows-x64-SHA256SUMS.txt)
+          components=(*-windows-x64-components.txt)
           packages=(*-windows-x64.zip)
           nodes=(*-windows-x64-mfc-node.exe)
-          if (( ${#manifests[@]} != 1 || ${#packages[@]} != 1 || ${#nodes[@]} != 1 )); then
-            echo 'Expected one checksum manifest, ZIP and detached node.' >&2
+          if (( ${#manifests[@]} != 1 || ${#components[@]} != 1 || ${#packages[@]} != 1 || ${#nodes[@]} != 1 )); then
+            echo 'Expected one release manifest, component manifest, ZIP and detached node.' >&2
             exit 1
           fi
           tr -d '\r' < "${manifests[0]}" > ../SHA256SUMS.txt
           sha256sum --strict --check ../SHA256SUMS.txt
           unzip -p "${packages[0]}" Helpers/mfc-node.exe | cmp -- "${nodes[0]}" -
+          amd_sha=$(unzip -p "${packages[0]}" Helpers/MFCOpenClMiner.exe | sha256sum | cut -d ' ' -f1)
+          manifest_amd_sha=$(tr -d '\r' < "${components[0]}" | awk '$2 == "Helpers/MFCOpenClMiner.exe" { print $1 }')
+          [[ -n "$manifest_amd_sha" && "$amd_sha" == "$manifest_amd_sha" ]]
       - name: Verify identical node hashes and bytes
         shell: bash
         run: |
