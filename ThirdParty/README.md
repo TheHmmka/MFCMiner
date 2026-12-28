@@ -2,8 +2,8 @@
 
 ## MFCoin node
 
-The app includes the MFCoin 2.0 node from
-[PavelMuntyan/mfcoin-2](https://github.com/PavelMuntyan/mfcoin-2/tree/fe62999030d7a2316e1bbd1b63d524fa2955ba4e)
+The app includes the MFCoin 2.0 node version 0.2.2 from
+[PavelMuntyan/mfcoin-2](https://github.com/PavelMuntyan/mfcoin-2/tree/e46c69103086f73fcb1441906a3e1ed4dd6e7fe7)
 under the [upstream license](mfcoin-2.LICENSE). The release builds this revision
 with [the miner patch](mfcoin-2.patch), which adds CPU controls and hashrate logging.
 The pinned upstream source includes the Cargo lockfile and dependency notices.

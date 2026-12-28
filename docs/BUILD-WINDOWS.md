@@ -6,7 +6,7 @@ The same CUDA executable includes a `compute_75` PTX fallback. On other supporte
 
 ## Install on Windows
 
-1. Download the Windows x64 ZIP and `SHA256SUMS.txt` for the same version. [MFC Miner 1.10.2 for Windows](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.2-windows)
+1. Download the Windows x64 ZIP and `SHA256SUMS.txt` for the same version. [MFC Miner 1.10.3 for Windows](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.3-windows)
 2. Compare the ZIP's SHA-256 with the entry for that filename in `SHA256SUMS.txt`, then extract the entire ZIP into a folder.
 3. Open `MFCMiner.exe`. Right-click the MFC Miner icon in the notification area to connect a public Main Net wallet address, choose a device and start mining.
 
@@ -16,13 +16,12 @@ The Windows CI workflow runs on `main` and `windows`. Its `MFC-Miner-Windows-x64
 
 ## AMD OpenCL preview (Windows branch)
 
-The `windows` branch also contains a `1.10.3-preview` build with a native
+The `windows` branch also contains a `1.10.4-preview` build with a native
 `AMD (OpenCL)` solo-mining mode. It uses the same bundled node, public payout
 address, live hashrate display and day/night load schedule as CPU and CUDA.
 It targets AMD Radeon GPUs with a current 64-bit Windows driver exposing
-OpenCL 1.2 or newer. This is a branch Actions artifact, not a stable GitHub
-Release; the stable download links above remain on `1.10.2` until the preview
-has been tested on real AMD hardware. [Run history and artifacts for the
+OpenCL 1.2 or newer. The preview includes node 0.2.2 and is available through
+GitHub Actions. Testing on a physical Radeon is pending. [Run history and artifacts for the
 `windows` branch](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml?query=branch%3Awindows)
 
 Download the `MFC-Miner-Windows-x64` artifact from a successful `windows`
@@ -88,8 +87,8 @@ The node build remaps Rust source paths and applies MSVC's `/d1trimfile` to nati
 The Windows workflow builds the node on two fresh runners with separate checkout and Cargo paths. It verifies the downloads against the checksum manifest and compares the node in the ZIP with both detached binaries. It saves `SHA256SUMS.txt` and the reproducibility report in the `Windows-node-reproducibility` artifact. [Windows CI builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
 
 ```powershell
-Get-FileHash .\dist\MFC-Miner-1.10.2-windows-x64.zip -Algorithm SHA256
-Get-Content .\dist\MFC-Miner-1.10.2-windows-x64-SHA256SUMS.txt
+Get-FileHash .\dist\MFC-Miner-1.10.4-preview-windows-x64.zip -Algorithm SHA256
+Get-Content .\dist\MFC-Miner-1.10.4-preview-windows-x64-SHA256SUMS.txt
 ```
 
 The CUDA helper comes from the source revision and SHA-256 listed in the official mining guide, plus the Windows patch in this repository. [MFCoin mining guide](https://mf.life/mining/)

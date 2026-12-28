@@ -3,7 +3,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 build_dir="$root/.build"
-revision=fe62999030d7a2316e1bbd1b63d524fa2955ba4e
+revision=e46c69103086f73fcb1441906a3e1ed4dd6e7fe7
 upstream=https://github.com/PavelMuntyan/mfcoin-2.git
 rust_version=1.93.0
 target=aarch64-apple-darwin
@@ -81,7 +81,9 @@ CXXFLAGS_aarch64_apple_darwin=$CFLAGS_aarch64_apple_darwin
 /usr/bin/install -m 755 "$CARGO_TARGET_DIR/$target/release/solochain-template-node" "$source_dir/mfc-node"
 /usr/bin/codesign --force --sign - --timestamp=none "$source_dir/mfc-node"
 /usr/bin/codesign --verify --strict "$source_dir/mfc-node"
-"$source_dir/mfc-node" --version
+node_version=$("$source_dir/mfc-node" --version)
+printf '%s\n' "$node_version"
+[[ "$node_version" == *" 0.2.2-"* ]] || { echo 'Expected MFCoin node 0.2.2' >&2; exit 1; }
 
 # Normalize using the same operation verifiers can run on a copy from the DMG.
 /usr/bin/install -m 644 "$source_dir/mfc-node" "$source_dir/mfc-node.unsigned"
@@ -91,6 +93,7 @@ CXXFLAGS_aarch64_apple_darwin=$CFLAGS_aarch64_apple_darwin
     cd "$source_dir"
     printf 'Upstream: %s\nUpstream commit: %s\nTarget: %s (macOS %s)\nSOURCE_DATE_EPOCH: %s\n' \
         "$upstream" "$revision" "$target" "$MACOSX_DEPLOYMENT_TARGET" "$SOURCE_DATE_EPOCH"
+    printf 'Node version: %s\n' "$node_version"
     printf 'Final link: -Wl,-reproducible,-S\n'
     printf '\nSource inputs\n'
     /usr/bin/shasum -a 256 Cargo.lock

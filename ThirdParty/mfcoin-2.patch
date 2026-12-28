@@ -1,9 +1,9 @@
 diff --git a/node/src/pow.rs b/node/src/pow.rs
-index 7c3b82a..0a225a1 100644
+index 505105c..ba5ef11 100644
 --- a/node/src/pow.rs
 +++ b/node/src/pow.rs
-@@ -182,20 +182,28 @@ fn retarget(current: U256, elapsed: u64, window: u32) -> U256 {
-     next.max(minimum).min(maximum)
+@@ -437,20 +437,28 @@ pub fn asert_target(
+     U256::try_from(next).unwrap_or(max_target).max(U256::one())
  }
  
 -pub fn find_seal_with_stride(pre_hash: &BlockHash, difficulty: U256, start: u64, stride: u64) -> Vec<u8> {
@@ -39,7 +39,7 @@ index 7c3b82a..0a225a1 100644
  }
  
  pub struct PowRpc<L, R>
-@@ -281,6 +289,14 @@ where
+@@ -543,6 +551,14 @@ where
  mod tests {
      use super::*;
  
@@ -52,9 +52,9 @@ index 7c3b82a..0a225a1 100644
 +    }
 +
      #[test]
-     fn accepts_seal_when_target_is_maximum() {
-         let algorithm = Sha256Algorithm { target: U256::MAX, ..Default::default() };
-@@ -305,7 +321,7 @@ mod tests {
+     fn pow_rpc_only_on_loopback_or_explicit_flag() {
+         let local: std::net::SocketAddr = "127.0.0.1:9944".parse().unwrap();
+@@ -579,7 +595,7 @@ mod tests {
      fn finds_valid_seal() {
          let pre_hash = Default::default();
          let difficulty = target_to_work(U256::MAX / 25_000);
@@ -63,7 +63,7 @@ index 7c3b82a..0a225a1 100644
          let algorithm = Sha256Algorithm::default();
          let parent = BlockId::Hash(Default::default());
          assert!(algorithm
-@@ -386,8 +402,8 @@ mod tests {
+@@ -801,8 +817,8 @@ mod tests {
      #[test]
      fn mining_strides_do_not_start_with_duplicate_nonces() {
          let difficulty = target_to_work(U256::MAX / 25_000);
@@ -75,7 +75,7 @@ index 7c3b82a..0a225a1 100644
          assert_eq!(even.len(), 8);
          assert_eq!(odd.len(), 8);
 diff --git a/node/src/service.rs b/node/src/service.rs
-index a51b5c2..7ace950 100644
+index 1653aee..d41fc09 100644
 --- a/node/src/service.rs
 +++ b/node/src/service.rs
 @@ -13,10 +13,10 @@ use solochain_template_runtime::{self, apis::RuntimeApi, opaque::Block};
@@ -92,7 +92,7 @@ index a51b5c2..7ace950 100644
  };
  
  pub(crate) type FullClient = sc_service::TFullClient<
-@@ -310,34 +310,108 @@ pub fn new_full<
+@@ -332,34 +332,108 @@ pub fn new_full<
  			worker_task,
  		);
  		let stop = Arc::new(AtomicBool::new(false));
@@ -203,7 +203,7 @@ index a51b5c2..7ace950 100644
  						} else {
  							futures_timer::Delay::new(Duration::from_millis(100)).await;
  						}
-@@ -350,7 +424,41 @@ pub fn new_full<
+@@ -372,7 +446,41 @@ pub fn new_full<
  			"pow-lifecycle",
  			Some("block-authoring"),
  			async move {
