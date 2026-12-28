@@ -1,29 +1,29 @@
 # Reproduce the MFCoin node in MFC Miner
 
-The comparison target is the **stripped, unsigned `mfc-node`**. The build saves it as `.build/mfc-node.unsigned`. The release provides the same bytes as `MFC-Miner-1.9.3-mfc-node-unsigned`. You can also obtain those bytes from the DMG by removing the code signature from a copy of the bundled node.
+The comparison target is the **stripped, unsigned `mfc-node`**. The build saves it as `.build/mfc-node.unsigned`. The release provides the same bytes as `MFC-Miner-1.9.4-mfc-node-unsigned`. You can also obtain those bytes from the DMG by removing the code signature from a copy of the bundled node.
 
-## v1.9.3 build inputs
+## v1.9.4 build inputs
 
-The build fetches MFCoin commit `fe62999030d7a2316e1bbd1b63d524fa2955ba4e`, applies [the MFC Miner patch](../ThirdParty/mfcoin-2.patch), and builds with the upstream `Cargo.lock`. The target is `aarch64-apple-darwin` with a macOS 11.0 deployment target.
+The build fetches MFCoin commit `e46c69103086f73fcb1441906a3e1ed4dd6e7fe7`, applies [the MFC Miner patch](../ThirdParty/mfcoin-2.patch), and builds with the upstream `Cargo.lock`. The target is `aarch64-apple-darwin` with a macOS 11.0 deployment target.
 
 | Tool | Version |
 | --- | --- |
-| Xcode | 27.2 (27B52) |
-| macOS SDK | 27.2 (26B118) |
-| Apple Clang and libclang | Xcode 27.2, Clang 21.0.0 (`clang-2100.4.1.1`) |
-| Apple linker | 27106.1 |
+| Xcode | 27.3 (27C47) |
+| macOS SDK | 27.3 (26C57) |
+| Apple Clang and libclang | Xcode 27.3, Clang 21.0.0 (`clang-2100.5.3.3`) |
+| Apple linker | 27200 |
 | Rust | 1.93.0 (`254b59607`, LLVM 21.1.8) |
 | Cargo | 1.93.0 (`083ac5135`) |
 | Protobuf compiler | `libprotoc 32.0` |
 
-The reference builds ran on Apple Silicon with macOS 26.7.3 (25G342). The release's `MFC-Miner-1.9.3-mfc-node-build.txt` records full Rust and Cargo versions, the input checksums, and both signed and unsigned node hashes.
+The reference builds ran on Apple Silicon with macOS 26.7.4 (25G429). The release's `MFC-Miner-1.9.4-mfc-node-build.txt` records full Rust and Cargo versions, the input checksums, and both signed and unsigned node hashes.
 
 ## Build and compare
 
 Install the reference Xcode, Rustup and `protoc`. Select that Xcode before building. If you have multiple Xcode installations, set `DEVELOPER_DIR` to the selected installation's `Contents/Developer` directory. Put Rustup's `cargo` on your `PATH` or set `MFC_CARGO` to the absolute path of that shim. Set `PROTOC` to its absolute path if needed.
 
 ```sh
-git clone --branch v1.9.3 https://github.com/TheHmmka/MFCMiner.git
+git clone --branch v1.9.4 https://github.com/TheHmmka/MFCMiner.git
 cd MFCMiner
 rustup toolchain install 1.93.0-aarch64-apple-darwin --profile minimal
 ./Scripts/build-node.sh
@@ -34,10 +34,10 @@ By default Cargo uses `$HOME/.cargo`. For an isolated cache, create one with `mk
 
 Use the script for the reference build flags. It uses `cargo rustc --locked --release` with incremental compilation disabled and passes `-reproducible -S` to the linker. It skips recompiling the runtime WASM because the packaged raw Main Net chain specification already contains the genesis runtime.
 
-Download the unsigned asset from the [v1.9.3 release](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.9.3). Compare its SHA-256 with the value you built, or compare the files directly.
+Download the unsigned asset from the [v1.9.4 release](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.9.4). Compare its SHA-256 with the value you built, or compare the files directly.
 
 ```sh
-cmp .build/mfc-node.unsigned ~/Downloads/MFC-Miner-1.9.3-mfc-node-unsigned
+cmp .build/mfc-node.unsigned ~/Downloads/MFC-Miner-1.9.4-mfc-node-unsigned
 ```
 
 To check the node **inside the DMG**, open the image and run the following from the clone. Adjust the volume path if macOS mounted it under a different name.
@@ -56,7 +56,7 @@ To check the app's files, save the component manifest outside the mounted image.
 
 ```sh
 cd "/Volumes/MFC Miner/MFC Miner.app"
-shasum -a 256 -c ~/Downloads/MFC-Miner-1.9.3-components.txt
+shasum -a 256 -c ~/Downloads/MFC-Miner-1.9.4-components.txt
 codesign --verify --deep --strict .
 ```
 

@@ -81,7 +81,7 @@ jobs:
           test -s dist/linux/SHA256SUMS.txt
           (cd dist/linux && sha256sum --strict --check SHA256SUMS.txt)
           if [[ "${{ matrix.build }}" == reference ]]; then
-            test -s dist/linux/MFC-Miner-1.10.2-linux-${{ matrix.arch }}.deb
+            test -s dist/linux/MFC-Miner-1.10.3-linux-${{ matrix.arch }}.deb
             test -s dist/linux/components.txt
             if [[ "${{ matrix.arch }}" == amd64 ]]; then test -x dist/linux/MFCCudaMiner; fi
           fi
@@ -92,13 +92,13 @@ jobs:
         working-directory: reference
         run: |
           set -euxo pipefail
-          apt-get install -y --no-install-recommends ./dist/linux/MFC-Miner-1.10.2-linux-${{ matrix.arch }}.deb
+          apt-get install -y --no-install-recommends ./dist/linux/MFC-Miner-1.10.3-linux-${{ matrix.arch }}.deb
           dpkg-query --showformat='${Status}\n' --show mfc-miner | grep -Fx 'install ok installed'
           cmp -- dist/linux/mfc-node /usr/lib/mfc-miner/Helpers/mfc-node
           test -s dist/linux/components.txt
           package_root=$(mktemp -d)
           components="$PWD/dist/linux/components.txt"
-          dpkg-deb --extract dist/linux/MFC-Miner-1.10.2-linux-${{ matrix.arch }}.deb "$package_root"
+          dpkg-deb --extract dist/linux/MFC-Miner-1.10.3-linux-${{ matrix.arch }}.deb "$package_root"
           (
             cd "$package_root"
             sha256sum --strict --check "$components"
@@ -181,7 +181,7 @@ jobs:
   release:
     name: Assemble Linux preview release assets
     needs: compare
-    if: github.event_name == 'push' && github.ref == 'refs/heads/linux'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -207,8 +207,8 @@ jobs:
           (cd amd64 && sha256sum --strict --check SHA256SUMS.txt)
           (cd arm64 && sha256sum --strict --check SHA256SUMS.txt)
           mkdir release
-          cp amd64/MFC-Miner-1.10.2-linux-amd64.deb release/MFC-Miner-1.10.2-linux-amd64.deb
-          cp arm64/MFC-Miner-1.10.2-linux-arm64.deb release/MFC-Miner-1.10.2-linux-arm64.deb
+          cp amd64/MFC-Miner-1.10.3-linux-amd64.deb release/MFC-Miner-1.10.3-linux-amd64.deb
+          cp arm64/MFC-Miner-1.10.3-linux-arm64.deb release/MFC-Miner-1.10.3-linux-arm64.deb
           cp amd64/mfc-node release/mfc-node-linux-amd64
           cp arm64/mfc-node release/mfc-node-linux-arm64
           cp amd64/MFCCudaMiner release/MFCCudaMiner-linux-amd64

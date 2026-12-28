@@ -24,7 +24,7 @@ $appPath = Join-Path $repo 'Sources\Windows\App\MFCMiner.csproj'
 $version = ([xml](Get-Content -LiteralPath $appPath -Raw)).Project.PropertyGroup.Version
 $name = "MFC-Miner-$version-windows-x64"
 $upstream = 'https://github.com/PavelMuntyan/mfcoin-2.git'
-$nodeRevision = 'fe62999030d7a2316e1bbd1b63d524fa2955ba4e'
+$nodeRevision = 'e46c69103086f73fcb1441906a3e1ed4dd6e7fe7'
 $cudaRevision = '3375c2fe488b58ddf182bae7a3a461c165049d88'
 $cudaSha = '18727d311fb548b9789dbb14af0b372f86a66d07fd12ed13836daf88aa71f1f2'
 $pythonRelease = '20261208'
@@ -206,6 +206,9 @@ try {
     Pop-Location
 }
 Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR "$target\release\solochain-template-node.exe") -Destination $node
+$nodeVersion = (& $node --version).Trim()
+if ($nodeVersion -notmatch ' 0\.2\.2-') { throw "Expected MFCoin node 0.2.2, got $nodeVersion" }
+Write-Host $nodeVersion
 
 $nativeRecord = @(
     "Windows SDK: $($env:WindowsSDKVersion.TrimEnd([char]92))"
@@ -219,6 +222,7 @@ $nativeRecord = @(
     "CUDA native architectures verified: $($cudaArchitectures -join ', ')"
     "CUDA PTX target verified: compute_$cudaPtxArchitecture"
     (& $env:PROTOC --version)
+    "Node version: $nodeVersion"
     "MFCoin node commit: $nodeRevision"
     "CUDA source commit: $cudaRevision"
     "SOURCE_DATE_EPOCH: $env:SOURCE_DATE_EPOCH"
@@ -233,7 +237,6 @@ $nativeRecord = @(
     "$protocSha  protoc-32.0-win64.zip"
 )
 
-& $node --version
 & $cudaExe --host-self-test
 if ($VerifyCuda) {
     & $cudaExe --validate-only

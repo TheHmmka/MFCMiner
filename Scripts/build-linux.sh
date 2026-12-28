@@ -50,7 +50,7 @@ esac
 rust_version=1.93.0
 rust_toolchain="$rust_version-$target"
 upstream="${MFC_UPSTREAM_REPO:-https://github.com/PavelMuntyan/mfcoin-2.git}"
-node_revision=fe62999030d7a2316e1bbd1b63d524fa2955ba4e
+node_revision=e46c69103086f73fcb1441906a3e1ed4dd6e7fe7
 cuda_revision=3375c2fe488b58ddf182bae7a3a461c165049d88
 cuda_sha=18727d311fb548b9789dbb14af0b372f86a66d07fd12ed13836daf88aa71f1f2
 node_patch="$root/ThirdParty/mfcoin-2.patch"
@@ -130,11 +130,14 @@ fi
 node="$work/mfc-node"
 install -m 755 "$target_dir/$target/release/solochain-template-node" "$node"
 if command -v strip >/dev/null; then strip --strip-debug "$node"; fi
-"$node" --version >/dev/null
+node_version=$("$node" --version)
+printf '%s\n' "$node_version"
+[[ "$node_version" == *" 0.2.2-"* ]] || { echo 'Expected MFCoin node 0.2.2' >&2; exit 1; }
 
 node_record="$work/build.txt"
 {
-    printf 'MFC Miner Linux build\nVersion: 1.10.2\nArchitecture: %s\nTarget: %s\n' "$arch" "$target"
+    printf 'MFC Miner Linux build\nVersion: 1.10.3\nArchitecture: %s\nTarget: %s\n' "$arch" "$target"
+    printf 'Node version: %s\n' "$node_version"
     printf 'Upstream: %s\nMFCoin node commit: %s\nCUDA source commit: %s\nSOURCE_DATE_EPOCH: %s\nDebian snapshot: %s\n' "$upstream" "$node_revision" "$cuda_revision" "$SOURCE_DATE_EPOCH" "$debian_snapshot"
     printf 'Rust toolchain: %s\n' "$rust_toolchain"
     rustc +"$rust_toolchain" --version --verbose
@@ -253,7 +256,7 @@ control_arch=$arch
 depends='libc6, libgcc-s1, libstdc++6, python3 (>= 3.11), python3-gi, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1 | gir1.2-appindicator3-0, curl, xdg-utils, libssl3 | libssl3t64'
 cat > "$stage/DEBIAN/control" <<EOF
 Package: mfc-miner
-Version: 1.10.2
+Version: 1.10.3
 Section: utils
 Priority: optional
 Architecture: $control_arch
@@ -266,7 +269,7 @@ EOF
 # dpkg-deb honors SOURCE_DATE_EPOCH, but normalize every staged input as well
 # so copies from a checkout cannot leak filesystem mtimes into the archive.
 find "$stage" -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
-dpkg-deb --build --root-owner-group "$stage" "$dist/MFC-Miner-1.10.2-linux-$arch.deb" >/dev/null
+dpkg-deb --build --root-owner-group "$stage" "$dist/MFC-Miner-1.10.3-linux-$arch.deb" >/dev/null
 install -m 755 "$node" "$dist/mfc-node"
 install -m 644 "$node_record" "$dist/build.txt"
 components="$dist/components.txt"
@@ -282,8 +285,8 @@ fi
 (
     cd "$dist"
     rm -f SHA256SUMS.txt
-    files=("MFC-Miner-1.10.2-linux-$arch.deb" mfc-node build.txt components.txt)
+    files=("MFC-Miner-1.10.3-linux-$arch.deb" mfc-node build.txt components.txt)
     if [[ "$cuda_built" == true ]]; then files+=(MFCCudaMiner); fi
     sha256sum "${files[@]}" > SHA256SUMS.txt
 )
-printf 'Package: %s\nCUDA included: %s\nComponents: %s\nSHA256SUMS: %s\n' "$dist/MFC-Miner-1.10.2-linux-$arch.deb" "$cuda_built" "$components" "$dist/SHA256SUMS.txt"
+printf 'Package: %s\nCUDA included: %s\nComponents: %s\nSHA256SUMS: %s\n' "$dist/MFC-Miner-1.10.3-linux-$arch.deb" "$cuda_built" "$components" "$dist/SHA256SUMS.txt"
