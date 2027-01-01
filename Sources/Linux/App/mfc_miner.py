@@ -107,6 +107,7 @@ class MinerApp:
         self.state = "stopped"
         self.height = None
         self.blocks = 0
+        self.confirmed_blocks = 0
         self.hashrate = None
         self.log_name = None
         self.message = ""
@@ -187,7 +188,8 @@ class MinerApp:
     def build_menu(self):
         self.status_item = self.item("MFC Miner · stopped", sensitive=False)
         self.balance_item = self.item("Balance · —", sensitive=False)
-        self.blocks_item = self.item("Blocks · 0", sensitive=False)
+        self.blocks_found_item = self.item("Blocks found · 0", sensitive=False)
+        self.blocks_confirmed_item = self.item("Blocks confirmed · 0", sensitive=False)
         self.hashrate_item = self.item("Hashrate · —", sensitive=False)
         self.menu.append(Gtk.SeparatorMenuItem())
         self.toggle_item = self.item("Start mining", self.toggle)
@@ -245,7 +247,8 @@ class MinerApp:
         self.toggle_item.set_label("Stop mining" if running else "Start mining")
         self.balance_item.set_label("Balance · choose a wallet" if not self.settings.get("address") else
                                     ("Balance · unavailable" if self.balance is None else f"Balance · {self.balance:g} MFC"))
-        self.blocks_item.set_label(f"Blocks · {self.blocks}")
+        self.blocks_found_item.set_label(f"Blocks found · {self.blocks}")
+        self.blocks_confirmed_item.set_label(f"Blocks confirmed · {self.confirmed_blocks}")
         self.hashrate_item.set_label("Hashrate · —" if self.hashrate is None else f"Hashrate · {self.hashrate / 1_000_000:.2f} MH/s")
         self.cpu_item.set_active(not self.settings.get("cuda", False))
         self.cuda_item.set_active(bool(self.settings.get("cuda", False)))
@@ -317,7 +320,7 @@ class MinerApp:
                                          bufsize=1, start_new_session=True)
         except OSError as error:
             self.info(f"Could not start miner: {error}"); return
-        self.blocks = 0; self.hashrate = None; self.state = "connecting"; self.log_name = None
+        self.blocks = 0; self.confirmed_blocks = 0; self.hashrate = None; self.state = "connecting"; self.log_name = None
         self.last_load = None
         self.reader = threading.Thread(target=self.read_events, args=(worker_id, self.proc), daemon=True); self.reader.start()
         self.refresh()
@@ -397,7 +400,14 @@ class MinerApp:
                 if phrase:
                     self.info("Write down this recovery phrase and keep it offline:\n\n" + phrase)
             self.height = event.get("height", self.height)
-            self.blocks = event.get("blocks", self.blocks) or 0
+            found = event.get("blocks")
+            if isinstance(found, int) and found >= 0:
+                self.blocks = found
+            confirmed = event.get("confirmedBlocks")
+            if isinstance(confirmed, int) and confirmed >= 0:
+                if confirmed > self.confirmed_blocks:
+                    self.last_balance = 0
+                self.confirmed_blocks = confirmed
             self.hashrate = event.get("hashesPerSecond", self.hashrate)
             self.log_name = event.get("log", self.log_name)
             self.message = event.get("message", self.message)

@@ -5,6 +5,7 @@ private struct Update: Decodable {
     let height: Int?
     let threads: Int?
     let blocks: Int?
+    let confirmedBlocks: Int?
     let hashesPerSecond: UInt64?
     let gpuLoad: Int?
     let log: String?
@@ -109,6 +110,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isMining = false
     private var lastLog: URL?
     private var foundBlocks: Int?
+    private var confirmedBlocks = 0
     private var hashesPerSecond: UInt64?
     private var payoutAddress: String?
     private var walletBusy = false
@@ -126,6 +128,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let status = NSMenuItem()
     private let balance = NSMenuItem(title: "Balance · loading…", action: nil, keyEquivalent: "")
     private let blockCount = NSMenuItem()
+    private let confirmedBlockCount = NSMenuItem()
     private let hashrate = NSMenuItem()
     private let gpuStatus = NSMenuItem(title: "GPU · temperature…", action: nil, keyEquivalent: "")
     private let toggle = NSMenuItem()
@@ -196,6 +199,9 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.isEnabled = false
         balance.isEnabled = false
         blockCount.isEnabled = false
+        confirmedBlockCount.isEnabled = false
+        blockCount.toolTip = "Blocks found by this Mac during the session, including competing blocks."
+        confirmedBlockCount.toolTip = "Found blocks finalized on Main Net. Rewards are credited after 10 blocks."
         hashrate.isEnabled = false
         hashrate.toolTip = "Average hashrate over 5 seconds"
         gpuStatus.isEnabled = false
@@ -243,6 +249,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(gpuStatus)
         menu.addItem(balance)
         menu.addItem(blockCount)
+        menu.addItem(confirmedBlockCount)
         menu.addItem(.separator())
         menu.addItem(toggle)
         menu.addItem(device)
@@ -371,7 +378,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             balance.toolTip = "Balance from finalized Main Net blocks"
             if verificationSamples > 0, isMining, let foundBlocks {
                 let uptime = ProcessInfo.processInfo.systemUptime
-                let sample = "MFC_LIVE_CHECK time=\(uptime) threads=\(selected) balance=\(text) blocks=\(foundBlocks)\n"
+                let sample = "MFC_LIVE_CHECK time=\(uptime) threads=\(selected) balance=\(text) blocks=\(foundBlocks) confirmedBlocks=\(confirmedBlocks)\n"
                 FileHandle.standardError.write(Data(sample.utf8))
                 verificationSamples -= 1
             }
@@ -699,6 +706,7 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         worker = newWorker
         foundBlocks = 0
+        confirmedBlocks = 0
         hashesPerSecond = nil
         isMining = false
         state = "Connecting to Main Net"
@@ -759,11 +767,11 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     hashesPerSecond = nil
                 }
                 if let blocks = update.blocks, blocks >= 0 {
-                    let before = foundBlocks ?? 0
                     foundBlocks = blocks
-                    if blocks > before {
-                        refreshBalance()
-                    }
+                }
+                if let confirmed = update.confirmedBlocks, confirmed >= 0 {
+                    if confirmed > confirmedBlocks { refreshBalance() }
+                    confirmedBlocks = confirmed
                 }
                 if let file = update.log, file == URL(fileURLWithPath: file).lastPathComponent {
                     lastLog = root.appendingPathComponent("logs").appendingPathComponent(file)
@@ -806,10 +814,10 @@ private final class MinerMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hashrate.title = "Hashrate · —"
         }
         blockCount.isHidden = foundBlocks == nil
+        confirmedBlockCount.isHidden = foundBlocks == nil
         if let foundBlocks {
-            let label = worker == nil ? "Blocks last session" : "Blocks this session"
-            blockCount.title = "\(label) · \(foundBlocks)"
-            blockCount.toolTip = "Blocks found by the local node. Rewards are credited after 10 blocks."
+            blockCount.title = "Blocks found · \(foundBlocks)"
+            confirmedBlockCount.title = "Blocks confirmed · \(confirmedBlocks)"
         }
         toggle.title = shouldMine ? "Stop mining" : "Start mining"
         toggle.isEnabled = !shouldQuit && !stopping && (worker != nil || (payoutAddress != nil && !walletBusy))

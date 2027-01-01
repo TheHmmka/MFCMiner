@@ -4,6 +4,8 @@ The comparison target is the **stripped, unsigned `mfc-node`**. The build saves 
 
 ## v1.9.4 build inputs
 
+Use the matching tag for each release. The newer source build adds a local block import event and a direct reference to the already pinned `sp-consensus` crate in the node manifest and lockfile. Its node hash will differ from v1.9.4.
+
 The build fetches MFCoin commit `e46c69103086f73fcb1441906a3e1ed4dd6e7fe7`, applies [the MFC Miner patch](../ThirdParty/mfcoin-2.patch), and builds with the upstream `Cargo.lock`. The target is `aarch64-apple-darwin` with a macOS 11.0 deployment target.
 
 | Tool | Version |
