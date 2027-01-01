@@ -14,17 +14,17 @@ Stop mining and install the updated package before block **632,700** (expected a
 
 ### macOS on Apple Silicon
 
-[Download MFC-Miner-1.9.4-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.4/MFC-Miner-1.9.4-macOS-arm64.dmg)
+[Download MFC-Miner-1.9.5-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.5/MFC-Miner-1.9.5-macOS-arm64.dmg)
 
 ### Windows x64
 
-[Download MFC Miner 1.10.3 for Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-windows/MFC-Miner-1.10.3-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-windows/SHA256SUMS.txt) · [Windows release notes](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.3-windows)
+[Download MFC Miner 1.10.4 for Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-windows/MFC-Miner-1.10.4-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-windows/SHA256SUMS.txt) · [Windows release notes](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.4-windows)
 
 ### Linux AMD64 and ARM64
 
-[Download Linux AMD64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-linux-preview/MFC-Miner-1.10.3-linux-amd64.deb) · [Download Linux ARM64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-linux-preview/MFC-Miner-1.10.3-linux-arm64.deb) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-linux-preview/SHA256SUMS.txt) · [Linux preview release](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.3-linux-preview)
+[Download Linux AMD64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-linux-preview/MFC-Miner-1.10.4-linux-amd64.deb) · [Download Linux ARM64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-linux-preview/MFC-Miner-1.10.4-linux-arm64.deb) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-linux-preview/SHA256SUMS.txt) · [Linux preview release](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.4-linux-preview)
 
-## Block counters in the source build
+## Reading the block counters
 
 On macOS, Windows and Linux, **Blocks found** counts blocks mined by this device in the current session. **Blocks confirmed** counts those same blocks once the local node verifies their hashes on the finalized Main Net chain. A competing block can win, so some found blocks may never be confirmed.
 
@@ -108,7 +108,7 @@ The bundled Astral CPython runtime retains the bytes and signatures from its ver
 Download the Windows ZIP and `SHA256SUMS.txt`. In PowerShell, run this command from the download folder and compare the result with the ZIP entry in `SHA256SUMS.txt`.
 
 ```powershell
-Get-FileHash .\MFC-Miner-1.10.3-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\MFC-Miner-1.10.4-windows-x64.zip -Algorithm SHA256
 ```
 
 1. Extract the entire ZIP into one folder and open `MFCMiner.exe` from that folder.
@@ -151,7 +151,7 @@ Download the package matching `dpkg --print-architecture`, then verify it agains
 
 ```sh
 sha256sum --ignore-missing --strict --check SHA256SUMS.txt
-sudo apt install ./MFC-Miner-1.10.3-linux-arm64.deb
+sudo apt install ./MFC-Miner-1.10.4-linux-arm64.deb
 ```
 
 Use the `amd64` filename on x86_64. Open **MFC Miner** from the app menu, create or connect a public `mfcx1…` payout address, and start mining. Debian GNOME users can install `gnome-shell-extension-appindicator` to show the hammer icon in the top panel. [Linux installation and reproducible build guide](docs/BUILD-LINUX.md)

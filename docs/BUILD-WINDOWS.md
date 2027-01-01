@@ -6,7 +6,7 @@ The same CUDA executable includes a `compute_75` PTX fallback. On other supporte
 
 ## Install on Windows
 
-1. Download the Windows x64 ZIP and `SHA256SUMS.txt` for the same version. [MFC Miner 1.10.3 for Windows](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.3-windows)
+1. Download the Windows x64 ZIP and `SHA256SUMS.txt` for the same version. [MFC Miner 1.10.4 for Windows](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.4-windows)
 2. Compare the ZIP's SHA-256 with the entry for that filename in `SHA256SUMS.txt`, then extract the entire ZIP into a folder.
 3. Open `MFCMiner.exe`. Right-click the MFC Miner icon in the notification area to connect a public Main Net wallet address, choose a device and start mining.
 
