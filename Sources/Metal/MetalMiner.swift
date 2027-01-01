@@ -3,68 +3,94 @@ import Darwin
 import Foundation
 import Metal
 
+private let roundConstants: [UInt32] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]
+private let initialState: [UInt32] = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+]
+
+/// Rounds 0...7 only read the 32-byte pre-hash, so the host computes them once per batch.
+private func midstate(_ header: ArraySlice<UInt32>) -> [UInt32] {
+    var s = initialState
+    for (round, word) in header.enumerated() {
+        let (a, b, c, e, f, g, h) = (s[0], s[1], s[2], s[4], s[5], s[6], s[7])
+        let big1 = (e >> 6 | e << 26) ^ (e >> 11 | e << 21) ^ (e >> 25 | e << 7)
+        let t1 = h &+ big1 &+ ((e & f) ^ (~e & g)) &+ roundConstants[round] &+ word
+        let big0 = (a >> 2 | a << 30) ^ (a >> 13 | a << 19) ^ (a >> 22 | a << 10)
+        let t2 = big0 &+ ((a & b) ^ (a & c) ^ (b & c))
+        s = [t1 &+ t2, a, b, c, s[3] &+ t1, e, f, g]
+    }
+    return s
+}
+
+/// Rounds 8...63 written out on scalar registers. With a `w[16]` array and a loop the Metal
+/// compiler keeps the message schedule in thread memory, which halves the hashrate.
+/// Each round renames a...h instead of shifting them; after 56 rounds the names line up again.
+private let unrolledRounds: String = (8..<64).map { round in
+    let names = (0..<8).map { String(UnicodeScalar(UInt8(97 + (($0 + 8 - round % 8) % 8)))) }
+    var lines = ""
+    if round >= 16 {
+        lines += "    w\(round & 15) += s0(w\((round - 15) & 15)) + w\((round - 7) & 15) + s1(w\((round - 2) & 15));\n"
+    }
+    let constant = String(roundConstants[round], radix: 16)
+    lines += "    R(\(names.joined(separator: ", ")), 0x\(constant)u, w\(round & 15));"
+    return lines
+}.joined(separator: "\n")
+
 private let shader = #"""
 #include <metal_stdlib>
 using namespace metal;
 
-constant uint roundConstants[64] = {
-    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
-};
-constant uint initialState[8] = {
-    0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19,
-};
-
-inline uint rotr(uint value, uint bits) {
-    return (value >> bits) | (value << (32u - bits));
-}
-
+inline uint rotr(uint value, uint bits) { return rotate(value, 32u - bits); }
 inline uint reverseBytes(uint value) {
     return ((value & 0x000000ffu) << 24) | ((value & 0x0000ff00u) << 8)
          | ((value & 0x00ff0000u) >> 8) | ((value & 0xff000000u) >> 24);
 }
+inline uint S0(uint x) { return rotr(x, 2u) ^ rotr(x, 13u) ^ rotr(x, 22u); }
+inline uint S1(uint x) { return rotr(x, 6u) ^ rotr(x, 11u) ^ rotr(x, 25u); }
+inline uint s0(uint x) { return rotr(x, 7u) ^ rotr(x, 18u) ^ (x >> 3u); }
+inline uint s1(uint x) { return rotr(x, 17u) ^ rotr(x, 19u) ^ (x >> 10u); }
 
+// Ch(e,f,g) = g ^ (e & (f ^ g)), Maj(a,b,c) = (a & b) | (c & (a | b))
+#define R(a, b, c, d, e, f, g, h, k, w) {                               \
+        const uint t1 = h + S1(e) + (g ^ (e & (f ^ g))) + (k) + (w);    \
+        d += t1;                                                        \
+        h = t1 + S0(a) + ((a & b) | (c & (a | b)));                     \
+    }
+
+// work: [0...7] pre-hash words, [8...15] target words, [16] nonce low, [17] nonce high,
+// [18] thread count, [19...26] SHA-256 state after rounds 0...7 of the pre-hash.
 kernel void scanWork(constant uint *work [[buffer(0)]],
                      device atomic_uint *firstMatch [[buffer(1)]],
                      device uint *sampleDigests [[buffer(2)]],
                      uint gid [[thread_position_in_grid]]) {
     uint lo = work[16] + gid;
     uint hi = work[17] + uint(lo < work[16]);
-    uint w[16] = {};
-    for (uint j = 0; j < 8; ++j) w[j] = work[j];
-    w[8] = reverseBytes(lo);
-    w[9] = reverseBytes(hi);
-    w[10] = 0x80000000u;
-    w[15] = 320u;
-    uint a=initialState[0], b=initialState[1], c=initialState[2], d=initialState[3];
-    uint e=initialState[4], f=initialState[5], g=initialState[6], h=initialState[7];
-    for (uint j = 0; j < 64; ++j) {
-        uint word = w[j & 15u];
-        if (j >= 16) {
-            uint x = w[(j-15u)&15u], y = w[(j-2u)&15u];
-            uint s0 = rotr(x,7u) ^ rotr(x,18u) ^ (x>>3u);
-            uint s1 = rotr(y,17u) ^ rotr(y,19u) ^ (y>>10u);
-            word += s0 + w[(j-7u)&15u] + s1;
-            w[j&15u] = word;
-        }
-        uint big1 = rotr(e,6u) ^ rotr(e,11u) ^ rotr(e,25u);
-        uint t1 = h + big1 + ((e&f)^((~e)&g)) + roundConstants[j] + word;
-        uint big0 = rotr(a,2u) ^ rotr(a,13u) ^ rotr(a,22u);
-        uint t2 = big0 + ((a&b)^(a&c)^(b&c));
-        h=g; g=f; f=e; e=d+t1;
-        d=c; c=b; b=a; a=t1+t2;
-    }
+    uint w0 = work[0], w1 = work[1], w2 = work[2], w3 = work[3];
+    uint w4 = work[4], w5 = work[5], w6 = work[6], w7 = work[7];
+    uint w8 = reverseBytes(lo), w9 = reverseBytes(hi);
+    uint w10 = 0x80000000u, w11 = 0u, w12 = 0u, w13 = 0u, w14 = 0u, w15 = 320u;
+    uint a = work[19], b = work[20], c = work[21], d = work[22];
+    uint e = work[23], f = work[24], g = work[25], h = work[26];
+
+@ROUNDS@
+
+    bool sample = gid == 0u || gid == work[18]-1u;
+    // Nearly every hash fails on the first word.
+    if (!sample && a + 0x6a09e667u > work[8]) return;
     uint digest[8] = {
-        a+initialState[0], b+initialState[1], c+initialState[2], d+initialState[3],
-        e+initialState[4], f+initialState[5], g+initialState[6], h+initialState[7],
+        a+0x6a09e667u, b+0xbb67ae85u, c+0x3c6ef372u, d+0xa54ff53au,
+        e+0x510e527fu, f+0x9b05688cu, g+0x1f83d9abu, h+0x5be0cd19u,
     };
-    if (gid == 0u || gid == work[18]-1u) {
+    if (sample) {
         uint sampleOffset = gid == 0u ? 0u : 8u;
         for (uint j = 0; j < 8; ++j) sampleDigests[sampleOffset+j] = digest[j];
     }
@@ -74,7 +100,7 @@ kernel void scanWork(constant uint *work [[buffer(0)]],
     }
     atomic_fetch_min_explicit(firstMatch, gid, memory_order_relaxed);
 }
-"""#
+"""#.replacingOccurrences(of: "@ROUNDS@", with: unrolledRounds)
 
 private struct MinerFailure: LocalizedError {
     let message: String
@@ -149,7 +175,7 @@ private final class MetalScanner {
         }
         let library = try device.makeLibrary(source: shader, options: nil)
         guard let kernel = library.makeFunction(name: "scanWork"),
-              let input = device.makeBuffer(length: 19 * 4, options: .storageModeShared),
+              let input = device.makeBuffer(length: 27 * 4, options: .storageModeShared),
               let match = device.makeBuffer(length: 4, options: .storageModeShared),
               let digests = device.makeBuffer(length: 64, options: .storageModeShared) else {
             throw MinerFailure(message: "Could not prepare Metal mining.")
@@ -165,7 +191,7 @@ private final class MetalScanner {
     func scan(_ jobWords: [UInt32], from nonce: UInt64, count: Int) throws -> UInt64? {
         let parameters = jobWords + [
             UInt32(truncatingIfNeeded: nonce), UInt32(truncatingIfNeeded: nonce >> 32), UInt32(count),
-        ]
+        ] + midstate(jobWords[0..<8])
         parameters.withUnsafeBytes { bytes in
             input.contents().copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
         }
