@@ -1,3 +1,27 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 9f9bc02..ebddc03 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -10243,6 +10243,7 @@ dependencies = [
+  "sp-api",
+  "sp-block-builder",
+  "sp-blockchain",
++ "sp-consensus",
+  "sp-consensus-grandpa",
+  "sp-consensus-pow",
+  "sp-core",
+diff --git a/node/Cargo.toml b/node/Cargo.toml
+index d85dcde..f5f4a26 100644
+--- a/node/Cargo.toml
++++ b/node/Cargo.toml
+@@ -76,6 +76,7 @@ sp-block-builder.default-features = true
+ sp-block-builder.workspace = true
+ sp-blockchain.default-features = true
+ sp-blockchain.workspace = true
++sp-consensus = "0.46.0"
+ sp-consensus-grandpa.default-features = true
+ sp-consensus-grandpa.workspace = true
+ sp-consensus-pow.default-features = true
 diff --git a/node/src/pow.rs b/node/src/pow.rs
 index 505105c..ba5ef11 100644
 --- a/node/src/pow.rs
@@ -75,7 +99,7 @@ index 505105c..ba5ef11 100644
          assert_eq!(even.len(), 8);
          assert_eq!(odd.len(), 8);
 diff --git a/node/src/service.rs b/node/src/service.rs
-index 1653aee..d41fc09 100644
+index 1653aee..2888d0b 100644
 --- a/node/src/service.rs
 +++ b/node/src/service.rs
 @@ -13,10 +13,10 @@ use solochain_template_runtime::{self, apis::RuntimeApi, opaque::Block};
@@ -92,7 +116,29 @@ index 1653aee..d41fc09 100644
  };
  
  pub(crate) type FullClient = sc_service::TFullClient<
-@@ -332,34 +332,108 @@ pub fn new_full<
+@@ -288,6 +288,21 @@ pub fn new_full<
+ 		let mut payout_digest = vec![0u8];
+ 		payout_digest.extend_from_slice(payout_account.as_ref());
+ 
++		// Report local imports once, regardless of the mining backend or RUST_LOG.
++		// Finality is checked separately by the session against this exact hash.
++		if std::env::var_os("MFCOIN_MINING_GATE").is_some() {
++			use futures::StreamExt;
++			use sc_client_api::BlockchainEvents;
++			let mut imports = client.import_notification_stream();
++			task_manager.spawn_handle().spawn("mfc-mining-events", None, async move {
++				while let Some(block) = imports.next().await {
++					if block.origin == sp_consensus::BlockOrigin::Own {
++						eprintln!("MFC_BLOCK_FOUND height={} hash={:#x}", block.header.number, block.hash);
++					}
++				}
++			});
++		}
++
+ 		let proposer_factory = sc_basic_authorship::ProposerFactory::new(
+ 			task_manager.spawn_handle(),
+ 			client.clone(),
+@@ -332,34 +347,108 @@ pub fn new_full<
  			worker_task,
  		);
  		let stop = Arc::new(AtomicBool::new(false));
@@ -203,7 +249,7 @@ index 1653aee..d41fc09 100644
  						} else {
  							futures_timer::Delay::new(Duration::from_millis(100)).await;
  						}
-@@ -372,7 +446,41 @@ pub fn new_full<
+@@ -372,7 +461,41 @@ pub fn new_full<
  			"pow-lifecycle",
  			Some("block-authoring"),
  			async move {

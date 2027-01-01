@@ -16,7 +16,7 @@ The Windows CI workflow runs on `main` and `windows`. Its `MFC-Miner-Windows-x64
 
 ## AMD OpenCL preview (Windows branch)
 
-The `windows` branch also contains a `1.10.4-preview` build with a native
+The `windows` branch also contains a `1.10.5-preview` build with a native
 `AMD (OpenCL)` solo-mining mode. It uses the same bundled node, public payout
 address, live hashrate display and day/night load schedule as CPU and CUDA.
 It targets AMD Radeon GPUs with a current 64-bit Windows driver exposing
@@ -87,8 +87,8 @@ The node build remaps Rust source paths and applies MSVC's `/d1trimfile` to nati
 The Windows workflow builds the node on two fresh runners with separate checkout and Cargo paths. It verifies the downloads against the checksum manifest and compares the node in the ZIP with both detached binaries. It saves `SHA256SUMS.txt` and the reproducibility report in the `Windows-node-reproducibility` artifact. [Windows CI builds](https://github.com/TheHmmka/MFCMiner/actions/workflows/windows-preview.yml)
 
 ```powershell
-Get-FileHash .\dist\MFC-Miner-1.10.4-preview-windows-x64.zip -Algorithm SHA256
-Get-Content .\dist\MFC-Miner-1.10.4-preview-windows-x64-SHA256SUMS.txt
+Get-FileHash .\dist\MFC-Miner-1.10.5-preview-windows-x64.zip -Algorithm SHA256
+Get-Content .\dist\MFC-Miner-1.10.5-preview-windows-x64-SHA256SUMS.txt
 ```
 
 The CUDA helper comes from the source revision and SHA-256 listed in the official mining guide, plus the Windows patch in this repository. [MFCoin mining guide](https://mf.life/mining/)

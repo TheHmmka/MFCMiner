@@ -70,6 +70,7 @@ internal sealed class MinerContext : ApplicationContext
         public int? Height { get; set; }
         public int? Threads { get; set; }
         public int? Blocks { get; set; }
+        public int? ConfirmedBlocks { get; set; }
         public ulong? HashesPerSecond { get; set; }
         public int? GpuLoad { get; set; }
         public string? Log { get; set; }
@@ -110,7 +111,8 @@ internal sealed class MinerContext : ApplicationContext
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem statusItem = new("MFC Miner · stopped");
     private readonly ToolStripMenuItem balanceItem = new("Balance · loading…");
-    private readonly ToolStripMenuItem blocksItem = new("Blocks · 0");
+    private readonly ToolStripMenuItem blocksFoundItem = new("Blocks found · 0");
+    private readonly ToolStripMenuItem blocksConfirmedItem = new("Blocks confirmed · 0");
     private readonly ToolStripMenuItem hashrateItem = new("Hashrate · —");
     private readonly ToolStripMenuItem logItem = new("Open mining log");
     private readonly ToolStripMenuItem toggleItem = new("Start mining");
@@ -139,6 +141,7 @@ internal sealed class MinerContext : ApplicationContext
     private string? phase;
     private string state = "Mining stopped";
     private int blocks;
+    private int confirmedBlocks;
     private ulong? hashrate;
     private int selectedThreads = Math.Min(2, Environment.ProcessorCount);
     private MiningDevice device = MiningDevice.Cuda;
@@ -205,10 +208,10 @@ internal sealed class MinerContext : ApplicationContext
         modeItem.DropDownItems.Add(manualLoadItem);
         modeItem.DropDownItems.AddRange([cpuItem, cudaItem, openClItem]);
         walletItem.DropDownItems.AddRange([linkWalletItem, createWalletItem, copyWalletItem]);
-        menu.Items.AddRange([statusItem, balanceItem, blocksItem, hashrateItem,
+        menu.Items.AddRange([statusItem, balanceItem, blocksFoundItem, blocksConfirmedItem, hashrateItem,
             new ToolStripSeparator(), toggleItem, modeItem, scheduleItem,
             walletItem, logItem, new ToolStripSeparator(), new ToolStripMenuItem("Exit", null, (_, _) => ExitThread())]);
-        foreach (var item in new[] { statusItem, balanceItem, blocksItem, hashrateItem })
+        foreach (var item in new[] { statusItem, balanceItem, blocksFoundItem, blocksConfirmedItem, hashrateItem })
             item.Enabled = false;
         menu.Opening += (_, _) => RefreshMenu();
         icon = new NotifyIcon { Icon = idleIcon, Text = "MFC Miner", ContextMenuStrip = menu, Visible = true };
@@ -318,6 +321,7 @@ internal sealed class MinerContext : ApplicationContext
             workerError = null;
             activeLoad = null;
             blocks = 0;
+            confirmedBlocks = 0;
             hashrate = null;
             sessionLog = null;
             stoppingTask = null;
@@ -408,10 +412,11 @@ internal sealed class MinerContext : ApplicationContext
                 workerError = update.Message ?? "Miner error";
                 WriteFailure(workerError);
             }
-            if (update.Blocks is { } count)
+            if (update.Blocks is { } count && count >= 0) blocks = count;
+            if (update.ConfirmedBlocks is { } confirmed && confirmed >= 0)
             {
-                if (count > blocks) _ = RefreshBalance();
-                blocks = count;
+                if (confirmed > confirmedBlocks) _ = RefreshBalance();
+                confirmedBlocks = confirmed;
             }
             hashrate = update.State == "mining" ? update.HashesPerSecond : null;
             activeLoad = update.GpuLoad;
@@ -429,7 +434,8 @@ internal sealed class MinerContext : ApplicationContext
         statusItem.Text = "MFC Miner · " + (stopping ? "Stopping miner" : state);
         toggleItem.Text = worker is null ? "Start mining" : "Stop mining";
         toggleItem.Enabled = !exiting && !stopping && !walletBusy;
-        blocksItem.Text = $"Blocks this session · {blocks}";
+        blocksFoundItem.Text = $"Blocks found · {blocks}";
+        blocksConfirmedItem.Text = $"Blocks confirmed · {confirmedBlocks}";
         hashrateItem.Text = "Hashrate · " + (stopping ? "—" : phase switch
         {
             "connecting" => "waiting for Main Net",

@@ -6,6 +6,7 @@ arguments use ``threads [address]`` for CPU mining and
 """
 import datetime
 import errno
+import http.client
 import importlib.util
 import json
 import os
@@ -60,6 +61,8 @@ BECH32M = 0x2BC830A3
 MFC_ADDRESS = re.compile(r"mfcx1[023456789acdefghjklmnpqrstuvwxyz]{59}")
 PUBLIC_KEY = re.compile(r"0x[0-9a-f]{64}")
 HASHRATE_SAMPLE = re.compile(r"^MFC_HASHRATE threads=(\d+) hps=(\d+)$")
+BLOCK_FOUND = re.compile(r"MFC_BLOCK_FOUND height=([1-9][0-9]{0,9}) hash=(0x[0-9a-f]{64})")
+BLOCK_HASH = re.compile(r"0x[0-9a-f]{64}")
 GPU_LOAD_LEVELS = (25, 50, 75, 100)
 RPC_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -221,7 +224,9 @@ class SessionOutput:
             rf"^MFC_{gpu_backend.upper()}_HASHRATE(?: load=(\d+))? hps=(\d+)$"
         )
         self.lock = threading.Lock()
-        self.blocks = 0
+        self.found = set()
+        self.pending = {}
+        self.confirmed = 0
         self.sample = None
         self.error = None
 
@@ -233,8 +238,11 @@ class SessionOutput:
                 for line in stream:
                     with self.lock:
                         self.log.write(line)
-                        if not gpu and "Successfully mined block on top of:" in line:
-                            self.blocks += 1
+                        if not gpu and line.startswith("MFC_BLOCK_FOUND "):
+                            event = BLOCK_FOUND.fullmatch(line.rstrip())
+                            if event and event[2] not in self.found and int(event[1]) <= 0xFFFFFFFF:
+                                self.found.add(event[2])
+                                self.pending[event[2]] = int(event[1])
                         if gpu == self.use_gpu:
                             pattern = self.gpu_hashrate_sample if gpu else HASHRATE_SAMPLE
                             match = pattern.fullmatch(line.rstrip())
@@ -244,6 +252,54 @@ class SessionOutput:
             with self.lock:
                 self.error = error
 
+    def update_confirmations(self, port):
+        # A local import can lose a fork. Only settle its hash once the
+        # finalized head has reached its height. Never block the log readers.
+        with self.lock:
+            if not self.pending:
+                return
+            pending = list(self.pending.items())
+        try:
+            head = rpc(port, "chain_getFinalizedHead")
+            if not isinstance(head, str) or not BLOCK_HASH.fullmatch(head):
+                return
+            header = rpc(port, "chain_getHeader", [head])
+            if not re.fullmatch(r"0x[0-9a-f]{1,8}", header["number"]):
+                return
+            finalized = int(header["number"], 16)
+            for block_hash, height in pending:
+                if height > finalized:
+                    continue
+                canonical = rpc(port, "chain_getBlockHash", [height])
+                if not isinstance(canonical, str) or not BLOCK_HASH.fullmatch(canonical):
+                    continue
+                with self.lock:
+                    if self.pending.pop(block_hash, None) is None:
+                        continue
+                    if canonical == block_hash:
+                        self.confirmed += 1
+                    result = "CONFIRMED" if canonical == block_hash else "ORPHANED"
+                    self.log.write(f"MFC_BLOCK_{result} height={height} hash={block_hash}\n")
+        except (OSError, http.client.HTTPException, RuntimeError, KeyError, TypeError, ValueError):
+            # Keep unresolved imports queued across RPC outages and sync.
+            return
+
+    @contextmanager
+    def track_finality(self, port):
+        stop = threading.Event()
+
+        def watch():
+            while not stop.wait(3):
+                self.update_confirmations(port)
+
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            watcher.join(timeout=1)
+
     def stats(self, active, active_since):
         with self.lock:
             if self.error is not None:
@@ -251,8 +307,8 @@ class SessionOutput:
             if active and self.sample is not None:
                 setting, rate, received = self.sample
                 if setting == active and received >= active_since and time.monotonic() - received <= 12:
-                    return self.blocks, rate
-            return self.blocks, None
+                    return len(self.found), self.confirmed, rate
+            return len(self.found), self.confirmed, None
 
 
 @contextmanager
@@ -374,6 +430,7 @@ def serve(data_root, threads, capacity, address=None, gpu_executable=None, gpu_l
         with (
             run_node(data_root, port, output, key, gate, threads=0 if use_gpu else capacity) as process,
             run_gpu(gpu_executable, port, gate, output) as gpu,
+            output.track_finality(port),
         ):
             try:
                 last_state = None
@@ -429,12 +486,12 @@ def serve(data_root, threads, capacity, address=None, gpu_executable=None, gpu_l
                         else:
                             gate.unlink(missing_ok=True)
                         active = wanted
-                    blocks, hashes_per_second = output.stats(active, active_since)
-                    current = (state, height if state == "syncing" else None, active, blocks, hashes_per_second)
+                    blocks, confirmed, hashes_per_second = output.stats(active, active_since)
+                    current = (state, height if state == "syncing" else None, active, blocks, confirmed, hashes_per_second)
                     if current != last_state:
                         emit(state, height=current[1], threads=None if use_gpu else active or None,
                              gpuLoad=active if use_gpu and active else None, blocks=blocks,
-                             hashesPerSecond=hashes_per_second)
+                             confirmedBlocks=confirmed, hashesPerSecond=hashes_per_second)
                         last_state = current
             finally:
                 gate.unlink(missing_ok=True)

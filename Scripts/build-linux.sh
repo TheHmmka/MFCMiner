@@ -136,7 +136,7 @@ printf '%s\n' "$node_version"
 
 node_record="$work/build.txt"
 {
-    printf 'MFC Miner Linux build\nVersion: 1.10.3\nArchitecture: %s\nTarget: %s\n' "$arch" "$target"
+    printf 'MFC Miner Linux build\nVersion: 1.10.4\nArchitecture: %s\nTarget: %s\n' "$arch" "$target"
     printf 'Node version: %s\n' "$node_version"
     printf 'Upstream: %s\nMFCoin node commit: %s\nCUDA source commit: %s\nSOURCE_DATE_EPOCH: %s\nDebian snapshot: %s\n' "$upstream" "$node_revision" "$cuda_revision" "$SOURCE_DATE_EPOCH" "$debian_snapshot"
     printf 'Rust toolchain: %s\n' "$rust_toolchain"
@@ -256,7 +256,7 @@ control_arch=$arch
 depends='libc6, libgcc-s1, libstdc++6, python3 (>= 3.11), python3-gi, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1 | gir1.2-appindicator3-0, curl, xdg-utils, libssl3 | libssl3t64'
 cat > "$stage/DEBIAN/control" <<EOF
 Package: mfc-miner
-Version: 1.10.3
+Version: 1.10.4
 Section: utils
 Priority: optional
 Architecture: $control_arch
@@ -269,7 +269,7 @@ EOF
 # dpkg-deb honors SOURCE_DATE_EPOCH, but normalize every staged input as well
 # so copies from a checkout cannot leak filesystem mtimes into the archive.
 find "$stage" -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
-dpkg-deb --build --root-owner-group "$stage" "$dist/MFC-Miner-1.10.3-linux-$arch.deb" >/dev/null
+dpkg-deb --build --root-owner-group "$stage" "$dist/MFC-Miner-1.10.4-linux-$arch.deb" >/dev/null
 install -m 755 "$node" "$dist/mfc-node"
 install -m 644 "$node_record" "$dist/build.txt"
 components="$dist/components.txt"
@@ -285,8 +285,8 @@ fi
 (
     cd "$dist"
     rm -f SHA256SUMS.txt
-    files=("MFC-Miner-1.10.3-linux-$arch.deb" mfc-node build.txt components.txt)
+    files=("MFC-Miner-1.10.4-linux-$arch.deb" mfc-node build.txt components.txt)
     if [[ "$cuda_built" == true ]]; then files+=(MFCCudaMiner); fi
     sha256sum "${files[@]}" > SHA256SUMS.txt
 )
-printf 'Package: %s\nCUDA included: %s\nComponents: %s\nSHA256SUMS: %s\n' "$dist/MFC-Miner-1.10.3-linux-$arch.deb" "$cuda_built" "$components" "$dist/SHA256SUMS.txt"
+printf 'Package: %s\nCUDA included: %s\nComponents: %s\nSHA256SUMS: %s\n' "$dist/MFC-Miner-1.10.4-linux-$arch.deb" "$cuda_built" "$components" "$dist/SHA256SUMS.txt"

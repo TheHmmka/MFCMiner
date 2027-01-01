@@ -24,6 +24,12 @@ Stop mining and install the updated package before block **632,700** (expected a
 
 [Download Linux AMD64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-linux-preview/MFC-Miner-1.10.3-linux-amd64.deb) · [Download Linux ARM64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-linux-preview/MFC-Miner-1.10.3-linux-arm64.deb) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-linux-preview/SHA256SUMS.txt) · [Linux preview release](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.3-linux-preview)
 
+## Block counters in the source build
+
+On macOS, Windows and Linux, **Blocks found** counts blocks mined by this device in the current session. **Blocks confirmed** counts those same blocks once the local node verifies their hashes on the finalized Main Net chain. A competing block can win, so some found blocks may never be confirmed.
+
+Both counters reset when you start a new session. Changing GPU load or CPU thread count during mining keeps the counts. Stopping the miner freezes the displayed totals, including any blocks still awaiting confirmation. The wallet balance is separate and includes rewards from all devices using the same address.
+
 ## macOS
 
 ### macOS requirements
@@ -121,7 +127,7 @@ Preferences, the public payout address, the node database and logs are stored un
 
 - **CPU threads** sets how many CPU threads the miner uses.
 - **GPU schedule** controls the daytime GPU load and start times. By default, the miner uses 75% from 08:00 to 22:00 in Windows local time and 100% overnight. Turn off the schedule to choose **Manual GPU load** from 25% to 100%.
-- **Hashrate** shows sync status during startup and measured MH/s once mining begins. **Balance** and **Blocks this session** update while the miner is running.
+- **Hashrate** shows sync status during startup and measured MH/s once mining begins. The balance and block counters update while the miner is running.
 - **Stop mining** ends the current session. You can then change devices or connect another wallet.
 
 ### Build from source on Windows
