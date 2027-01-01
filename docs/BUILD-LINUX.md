@@ -4,11 +4,11 @@ The Linux preview is a native tray application for Debian 12 or later. The ARM64
 
 ## Install the preview
 
-Download the package matching `dpkg --print-architecture` from the [Linux preview release](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.3-linux-preview). The release also includes a detached node, the AMD64 CUDA helper, build records, component manifests, reproducibility reports and one `SHA256SUMS.txt` covering every release file.
+Download the package matching `dpkg --print-architecture` from the [Linux preview release](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.4-linux-preview). The release also includes a detached node, the AMD64 CUDA helper, build records, component manifests, reproducibility reports and one `SHA256SUMS.txt` covering every release file.
 
 ```sh
 sha256sum --ignore-missing --strict --check SHA256SUMS.txt
-sudo apt install ./MFC-Miner-1.10.3-linux-arm64.deb
+sudo apt install ./MFC-Miner-1.10.4-linux-arm64.deb
 ```
 
 Use the `amd64` filename on an x86_64 system. The package is unsigned. It uses Debian’s system Python and does not download Python packages at runtime. Start **MFC Miner** from the app menu, create a wallet or connect an existing public `mfcx1…` payout address, and choose **Start mining**. The first run synchronizes the node with Main Net before mining begins.
@@ -23,7 +23,7 @@ The release includes `components-linux-amd64.txt` and `components-linux-arm64.tx
 arch=$(dpkg --print-architecture)
 download_dir=$PWD
 package_root=$(mktemp -d)
-dpkg-deb --extract "MFC-Miner-1.10.3-linux-${arch}.deb" "$package_root"
+dpkg-deb --extract "MFC-Miner-1.10.4-linux-${arch}.deb" "$package_root"
 (cd "$package_root" && sha256sum --strict --check "$download_dir/components-linux-${arch}.txt")
 cmp "$package_root/usr/lib/mfc-miner/Helpers/mfc-node" "mfc-node-linux-${arch}"
 ```
@@ -36,7 +36,7 @@ Build on the target architecture in the pinned Debian 12 Bookworm container used
 
 ```sh
 mkdir -p "$PWD/linux-build-output"
-git archive --format=tar v1.10.3-linux-preview | docker run --rm -i --platform linux/arm64 \
+git archive --format=tar v1.10.4-linux-preview | docker run --rm -i --platform linux/arm64 \
   --volume "$PWD/linux-build-output:/out" \
   debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e \
   /bin/bash -lc 'mkdir /src && tar -xf - -C /src && cd /src && ./Scripts/prepare-linux-build.sh && export PATH="$HOME/.cargo/bin:/usr/local/cuda-13.2/bin:$PATH" LIBCLANG_PATH=/usr/lib/llvm-14/lib && CARGO_HOME=/tmp/mfc-cargo ./Scripts/build-linux.sh && cp -a dist/linux/. /out/'
@@ -61,11 +61,11 @@ The build record lists the Rust, Cargo, Protobuf, compiler, libc, dpkg and CUDA 
 
 ## CI and release artifacts
 
-The [Linux workflow](../.github/workflows/linux-preview.yml) runs on pushes to `linux` and `main`, pull requests to `main`, and manual dispatch. It builds both packages, checks the installed files and wallet creation, starts GTK in an offscreen session, verifies the CUDA kernels and compares the detached nodes. On pushes to `linux`, it also assembles the `MFC-Miner-Linux-Release` artifact for publication.
+The [Linux workflow](../.github/workflows/linux-preview.yml) runs on pushes to `linux` and `main`, pull requests to `main`, and manual dispatch. It builds both packages, checks the installed files and wallet creation, starts GTK in an offscreen session, verifies the CUDA kernels and compares the detached nodes. On pushes to `linux` or `main`, it also assembles the `MFC-Miner-Linux-Release` artifact for publication.
 
 Release assets use these names so that ARM64 and AMD64 files cannot be confused:
 
-- `MFC-Miner-1.10.3-linux-amd64.deb` and `MFC-Miner-1.10.3-linux-arm64.deb`
+- `MFC-Miner-1.10.4-linux-amd64.deb` and `MFC-Miner-1.10.4-linux-arm64.deb`
 - `mfc-node-linux-amd64` and `mfc-node-linux-arm64`
 - `MFCCudaMiner-linux-amd64`
 - `build-linux-amd64.txt` and `build-linux-arm64.txt`

@@ -14,17 +14,17 @@
 
 ### macOS на Apple Silicon
 
-[Скачать MFC-Miner-1.9.4-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.4/MFC-Miner-1.9.4-macOS-arm64.dmg)
+[Скачать MFC-Miner-1.9.5-macOS-arm64.dmg](https://github.com/TheHmmka/MFCMiner/releases/download/v1.9.5/MFC-Miner-1.9.5-macOS-arm64.dmg)
 
 ### Windows x64
 
-[Скачать MFC Miner 1.10.3 для Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-windows/MFC-Miner-1.10.3-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-windows/SHA256SUMS.txt) · [Страница Windows-релиза](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.3-windows)
+[Скачать MFC Miner 1.10.4 для Windows](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-windows/MFC-Miner-1.10.4-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-windows/SHA256SUMS.txt) · [Страница Windows-релиза](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.4-windows)
 
 ### Тестовая версия Linux
 
-[Скачать Linux AMD64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-linux-preview/MFC-Miner-1.10.3-linux-amd64.deb) · [Скачать Linux ARM64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-linux-preview/MFC-Miner-1.10.3-linux-arm64.deb) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.3-linux-preview/SHA256SUMS.txt) · [Страница Linux-релиза](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.3-linux-preview)
+[Скачать Linux AMD64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-linux-preview/MFC-Miner-1.10.4-linux-amd64.deb) · [Скачать Linux ARM64](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-linux-preview/MFC-Miner-1.10.4-linux-arm64.deb) · [SHA256SUMS.txt](https://github.com/TheHmmka/MFCMiner/releases/download/v1.10.4-linux-preview/SHA256SUMS.txt) · [Страница Linux-релиза](https://github.com/TheHmmka/MFCMiner/releases/tag/v1.10.4-linux-preview)
 
-## Счётчики блоков в сборке из исходников
+## Как читать счётчики блоков
 
 На macOS, Windows и Linux **Blocks found** показывает, сколько блоков это устройство нашло за текущий сеанс. **Blocks confirmed** учитывает те из них, чьи хеши локальный узел сверил с финализированной цепочкой Main Net. Если победил конкурирующий блок, разница между счётчиками сохранится.
 
@@ -108,7 +108,7 @@ rustup toolchain install 1.93.0 --profile minimal
 Скачайте ZIP для Windows и `SHA256SUMS.txt`. Выполните эту команду в PowerShell из папки загрузок и сравните результат со строкой ZIP в `SHA256SUMS.txt`.
 
 ```powershell
-Get-FileHash .\MFC-Miner-1.10.3-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\MFC-Miner-1.10.4-windows-x64.zip -Algorithm SHA256
 ```
 
 1. Полностью распакуйте ZIP в одну папку и откройте из неё `MFCMiner.exe`.
@@ -151,7 +151,7 @@ MFC Miner подключается к MFCoin Main Net. Исходный код �
 
 ```sh
 sha256sum --ignore-missing --strict --check SHA256SUMS.txt
-sudo apt install ./MFC-Miner-1.10.3-linux-arm64.deb
+sudo apt install ./MFC-Miner-1.10.4-linux-arm64.deb
 ```
 
 Для x86_64 используйте имя файла `amd64`. Запустите **MFC Miner** из меню приложений, создайте или подключите публичный адрес `mfcx1…` и включите майнинг. В GNOME можно установить `gnome-shell-extension-appindicator`, чтобы значок появился в верхней панели. [Инструкция по установке и воспроизводимой сборке Linux](BUILD-LINUX.md)
